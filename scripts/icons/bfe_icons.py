@@ -206,35 +206,126 @@ AURORA_BLUE_BACK_D = (
 AURORA_BLUE_FRONT_D = rr(4.0, 16.5, 40.0, 24.0, 3.2)
 
 
-def folder_aurora_blue(kind=None, open_=False):
+def _folder_glass_pack(back_stops, sheet_stops, front_stops, open_shadow, hilite, border_color, border_alpha, back_stroke, emb_shadow, emb_color, kind=None, open_=False):
     s = []
-    # soft contact shadow
     s.append(P(AURORA_BLUE_BACK_D, INK, fa=0.14, ty=0.9))
-    # deep sapphire back panel + tab
-    s.append(P(AURORA_BLUE_BACK_D, Lin(4, 8, 44, 40, [(0, "#1E40AF"), (1, "#1E3A8A")])))
-    # glowing frosted glass sheet peeking inside
+    s.append(P(AURORA_BLUE_BACK_D, Lin(4, 8, 44, 40, back_stops)))
     if open_:
-        s.append(P(rr(8.5, 11.8, 31.0, 16.0, 1.5),
-                   Lin(0, 11.8, 0, 27.8, [(0, "#BAE6FD", 0.88), (1, "#38BDF8", 0.35)])))
+        s.append(P(rr(8.5, 11.8, 31.0, 16.0, 1.5), Lin(0, 11.8, 0, 27.8, sheet_stops)))
     else:
-        s.append(P(rr(8.5, 13.0, 31.0, 8.0, 1.5),
-                   Lin(0, 13.0, 0, 21.0, [(0, "#BAE6FD", 0.85), (1, "#38BDF8", 0.35)])))
-    # frosted glass front flap
-    front_grad = Lin(6, 16, 42, 41, [(0, "#60A5FA", 0.88), (0.5, "#3B82F6", 0.80), (1, "#1D4ED8", 0.94)])
+        s.append(P(rr(8.5, 13.0, 31.0, 8.0, 1.5), Lin(0, 13.0, 0, 21.0, sheet_stops)))
+    front_grad = Lin(6, 16, 42, 41, front_stops)
     if open_:
         s.append(P("M8.9,19.4 H45.5 L45.0,21.5 H8.4 Z",
-                   Lin(0, 19.4, 0, 21.5, [(0, "#0B1E4A", 0.0), (1, "#0B1E4A", 0.32)])))
+                   Lin(0, 19.4, 0, 21.5, [(0, open_shadow, 0.0), (1, open_shadow, 0.32)])))
         s.append(P(FRONT_OPEN_D, front_grad))
-        s.append(P("M9.7,22.35 H44.8 L44.62,23.05 H9.52 Z", "#E0F2FE", fa=0.85))
-        s.append(P(FRONT_OPEN_D, None, stroke="#93C5FD", sw=0.9, sa=0.60))
+        s.append(P("M9.7,22.35 H44.8 L44.62,23.05 H9.52 Z", hilite, fa=0.85))
+        s.append(P(FRONT_OPEN_D, None, stroke=border_color, sw=0.9, sa=border_alpha + 0.05))
     else:
         s.append(P(AURORA_BLUE_FRONT_D, front_grad))
-        s.append(P("M7.2,17.2 H40.8", None, stroke="#E0F2FE", sw=1.0, sa=0.85))
-        s.append(P(AURORA_BLUE_FRONT_D, None, stroke="#93C5FD", sw=0.9, sa=0.55))
-    s.append(P(AURORA_BLUE_BACK_D, None, stroke="#60A5FA", sw=0.6, sa=0.25))
+        s.append(P("M7.2,17.2 H40.8", None, stroke=hilite, sw=1.0, sa=0.85))
+        s.append(P(AURORA_BLUE_FRONT_D, None, stroke=border_color, sw=0.9, sa=border_alpha))
+    s.append(P(AURORA_BLUE_BACK_D, None, stroke=back_stroke, sw=0.6, sa=0.25))
     if kind:
-        # luminous frost emblem with subtle dark-sapphire depth behind
-        for colour, alpha, dy in (("#0F2A6B", 0.35, 0.7), ("#E0F2FE", 0.96, 0.0)):
+        for colour, alpha, dy in ((emb_shadow, 0.35, 0.7), (emb_color, 0.96, 0.0)):
+            for d, mode in EMB[kind]:
+                if mode == "fill":
+                    s.append(P(d, colour, fa=alpha, ty=dy))
+                elif mode == "eo":
+                    s.append(P(d, colour, fa=alpha, evenodd=True, ty=dy))
+                else:
+                    s.append(P(d, None, stroke=colour, sw=mode[1], sa=alpha, ty=dy))
+    return s
+
+
+def folder_aurora_blue(kind=None, open_=False):
+    return _folder_glass_pack(
+        back_stops=[(0, "#1E40AF"), (1, "#1E3A8A")],
+        sheet_stops=[(0, "#BAE6FD", 0.85), (1, "#38BDF8", 0.35)],
+        front_stops=[(0, "#60A5FA", 0.88), (0.5, "#3B82F6", 0.80), (1, "#1D4ED8", 0.94)],
+        open_shadow="#0B1E4A",
+        hilite="#E0F2FE",
+        border_color="#93C5FD",
+        border_alpha=0.55,
+        back_stroke="#60A5FA",
+        emb_shadow="#0F2A6B",
+        emb_color="#E0F2FE",
+        kind=kind,
+        open_=open_,
+    )
+
+
+def folder_aurora_slate(kind=None, open_=False):
+    return _folder_glass_pack(
+        back_stops=[(0, "#475569"), (1, "#334155")],
+        sheet_stops=[(0, "#F1F5F9", 0.85), (1, "#94A3B8", 0.35)],
+        front_stops=[(0, "#94A3B8", 0.88), (0.5, "#64748B", 0.80), (1, "#334155", 0.94)],
+        open_shadow="#0F172A",
+        hilite="#F8FAFC",
+        border_color="#CBD5E1",
+        border_alpha=0.52,
+        back_stroke="#94A3B8",
+        emb_shadow="#0F172A",
+        emb_color="#F1F5F9",
+        kind=kind,
+        open_=open_,
+    )
+
+
+TITANIUM_FRONT_D = rr(4.0, 15.2, 40.0, 25.3, 3.0)
+
+
+def folder_titanium_silver(kind=None, open_=False):
+    s = []
+    s.append(P(AURORA_BLUE_BACK_D, INK, fa=0.12, ty=0.9))
+    s.append(P(AURORA_BLUE_BACK_D, Lin(0, 8, 0, 39, [(0, "#9CA3AF"), (1, "#6B7280")])))
+    front_grad = Lin(0, 15, 0, 40.5, [(0, "#E5E7EB"), (0.45, "#CBD5E1"), (1, "#94A3B8")])
+    if open_:
+        s.append(P(rr(8.5, 11.8, 31.0, 16.0, 1.4), Lin(0, 11.8, 0, 27.8, [(0, "#FFFFFF"), (1, "#E2E8F0")])))
+        s.append(P("M8.9,19.4 H45.5 L45.0,21.5 H8.4 Z",
+                   Lin(0, 19.4, 0, 21.5, [(0, "#1E293B", 0.0), (1, "#1E293B", 0.25)])))
+        s.append(P(FRONT_OPEN_D, front_grad))
+        s.append(P("M9.7,22.35 H44.8 L44.62,23.05 H9.52 Z", "#FFFFFF", fa=0.90))
+        s.append(P(FRONT_OPEN_D, None, stroke="#475569", sw=0.7, sa=0.35))
+    else:
+        s.append(P(TITANIUM_FRONT_D, front_grad))
+        s.append(P(rr(5.5, 16.0, 37.0, 1.0, 0.5), "#FFFFFF", fa=0.90))
+        s.append(P(TITANIUM_FRONT_D, None, stroke="#475569", sw=0.7, sa=0.35))
+    s.append(P(AURORA_BLUE_BACK_D, None, stroke="#475569", sw=0.6, sa=0.28))
+    if kind:
+        for colour, alpha, dy in (("#FFFFFF", 0.65, 0.7), ("#334155", 1.0, 0.0)):
+            for d, mode in EMB[kind]:
+                if mode == "fill":
+                    s.append(P(d, colour, fa=alpha, ty=dy))
+                elif mode == "eo":
+                    s.append(P(d, colour, fa=alpha, evenodd=True, ty=dy))
+                else:
+                    s.append(P(d, None, stroke=colour, sw=mode[1], sa=alpha, ty=dy))
+    return s
+
+
+GRAPHITE_FRONT_D = rr(4.0, 15.5, 40.0, 25.0, 3.0)
+
+
+def folder_graphite_carbon(kind=None, open_=False):
+    s = []
+    s.append(P(AURORA_BLUE_BACK_D, INK, fa=0.18, ty=0.9))
+    s.append(P(AURORA_BLUE_BACK_D, Lin(0, 8, 0, 40, [(0, "#52525B"), (1, "#27272A")])))
+    front_grad = Lin(0, 15.5, 0, 40.5, [(0, "#3F3F46"), (1, "#18181B")])
+    if open_:
+        s.append(P(rr(8.5, 11.8, 31.0, 16.0, 1.4), Lin(0, 11.8, 0, 27.8, [(0, "#D4D4D8", 0.78), (1, "#71717A", 0.30)])))
+        s.append(P("M8.9,19.4 H45.5 L45.0,21.5 H8.4 Z",
+                   Lin(0, 19.4, 0, 21.5, [(0, "#000000", 0.0), (1, "#000000", 0.40)])))
+        s.append(P(FRONT_OPEN_D, front_grad))
+        s.append(P("M9.7,22.35 H44.8 L44.62,23.05 H9.52 Z", "#A1A1AA", fa=0.65))
+        s.append(P(FRONT_OPEN_D, None, stroke="#71717A", sw=1.0, sa=0.65))
+    else:
+        s.append(P(GRAPHITE_FRONT_D, front_grad))
+        s.append(P("M7.0,16.5 H41.0", None, stroke="#A1A1AA", sw=0.9, sa=0.65))
+        s.append(P(GRAPHITE_FRONT_D, None, stroke="#71717A", sw=1.0, sa=0.65))
+    s.append(P(AURORA_BLUE_BACK_D, None, stroke="#71717A", sw=0.6, sa=0.35))
+    if kind:
+        for colour, alpha, dy in (("#000000", 0.45, 0.7), ("#E4E4E7", 0.96, 0.0)):
             for d, mode in EMB[kind]:
                 if mode == "fill":
                     s.append(P(d, colour, fa=alpha, ty=dy))
@@ -247,6 +338,9 @@ def folder_aurora_blue(kind=None, open_=False):
 
 EXTRA_FOLDER_PACKS = {
     "aurora_blue": folder_aurora_blue,
+    "aurora_slate": folder_aurora_slate,
+    "titanium_silver": folder_titanium_silver,
+    "graphite_carbon": folder_graphite_carbon,
 }
 
 
