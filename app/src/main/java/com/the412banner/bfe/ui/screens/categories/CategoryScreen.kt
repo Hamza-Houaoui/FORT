@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -68,6 +69,8 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -185,6 +188,7 @@ fun CategoryScreen(
     var sortDesc by remember(category) { mutableStateOf(prefs.getBoolean("${prefKey}_desc", true)) }
     var showSearch by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
+    var selectedExt by remember(category) { mutableStateOf<String?>(null) }
 
     var allItems by remember(category) { mutableStateOf<List<MediaItem>?>(null) }
     var loadFailed by remember(category) { mutableStateOf(false) }
@@ -227,13 +231,36 @@ fun CategoryScreen(
         when {
             selectionMode -> { selectionMode = false; selected = emptySet() }
             showSearch -> { showSearch = false; query = "" }
+            selectedExt != null -> { selectedExt = null }
             else -> onBack()
         }
     }
 
+    val extOf: (MediaItem) -> String = { it.name.substringAfterLast('.', "").lowercase() }
+    val docTypeCounts = remember(allItems, category) {
+        if (category != MediaCategory.DOCUMENTS) emptyList()
+        else allItems.orEmpty()
+            .groupingBy { extOf(it) }
+            .eachCount()
+            .filterKeys { it.isNotEmpty() }
+            .entries
+            .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+            .map { it.key to it.value }
+    }
+    LaunchedEffect(docTypeCounts) {
+        if (selectedExt != null && docTypeCounts.none { it.first == selectedExt }) {
+            selectedExt = null
+        }
+    }
+
     val dateOf: (MediaItem) -> Long = { if (category == MediaCategory.RECENT) it.added else it.modified }
-    val shown = remember(allItems, sortBy, sortDesc, query) {
-        val base = allItems.orEmpty().let { list -> if (query.isBlank()) list else list.filter { it.name.contains(query, ignoreCase = true) } }
+    val typeFiltered = remember(allItems, selectedExt) {
+        val list = allItems.orEmpty()
+        val ext = selectedExt
+        if (ext == null) list else list.filter { extOf(it) == ext }
+    }
+    val shown = remember(typeFiltered, sortBy, sortDesc, query) {
+        val base = if (query.isBlank()) typeFiltered else typeFiltered.filter { it.name.contains(query, ignoreCase = true) }
         val cmp: Comparator<MediaItem> = when (sortBy) {
             "name" -> compareBy { it.name.lowercase() }
             "size" -> compareBy { it.size }
@@ -241,7 +268,7 @@ fun CategoryScreen(
         }
         base.sortedWith(if (sortDesc) cmp.reversed() else cmp)
     }
-    val totalBytes = remember(allItems) { allItems.orEmpty().sumOf { it.size } }
+    val totalBytes = remember(typeFiltered) { typeFiltered.sumOf { it.size } }
 
     fun toggle(item: MediaItem) {
         selected = if (item.id in selected) selected - item.id else selected + item.id
@@ -426,7 +453,12 @@ fun CategoryScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             CategoryTopBar(
                 title = if (selectionMode) "${selected.size} selected" else category.title,
-                subtitle = if (selectionMode) null else allItems?.let { "${it.size} file${if (it.size == 1) "" else "s"} · ${StringUtils.formatBytes(totalBytes)}" },
+                subtitle = if (selectionMode) null else allItems?.let {
+                    val count = typeFiltered.size
+                    val ext = selectedExt
+                    if (ext != null) "$count ${ext.uppercase()} · ${StringUtils.formatBytes(totalBytes)}"
+                    else "$count file${if (count == 1) "" else "s"} · ${StringUtils.formatBytes(totalBytes)}"
+                },
                 selectionMode = selectionMode,
                 grid = grid,
                 sortBy = sortBy,
@@ -449,6 +481,15 @@ fun CategoryScreen(
                     singleLine = true,
                     placeholder = { Text("Search ${category.title.lowercase()}", fontSize = 13.sp) },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                )
+            }
+
+            if (category == MediaCategory.DOCUMENTS && docTypeCounts.isNotEmpty() && !selectionMode) {
+                DocumentTypeFilterBar(
+                    totalCount = allItems?.size ?: 0,
+                    typeCounts = docTypeCounts,
+                    selectedExt = selectedExt,
+                    onSelect = { selectedExt = it },
                 )
             }
 
@@ -513,7 +554,16 @@ fun CategoryScreen(
                         "No ${category.title.lowercase()} yet",
                         if (category == MediaCategory.RECENT) "Nothing was added in the last ${MediaQueries.RECENT_DAYS} days." else null,
                     )
-                    shown.isEmpty() -> CategoryMessage(Icons.Filled.SearchOff, "No matches", "Nothing here matches “$query”.")
+                    shown.isEmpty() -> CategoryMessage(
+                        Icons.Filled.SearchOff,
+                        "No matches",
+                        when {
+                            query.isNotBlank() && selectedExt != null -> "No ${selectedExt!!.uppercase()} files match “$query”."
+                            query.isNotBlank() -> "Nothing here matches “$query”."
+                            selectedExt != null -> "No ${selectedExt!!.uppercase()} files found."
+                            else -> null
+                        },
+                    )
                     grid -> LazyVerticalGrid(
                         columns = GridCells.Adaptive(minSize = if (visualDefault) 96.dp else 104.dp),
                         contentPadding = PaddingValues(if (visualDefault) 2.dp else 8.dp),
@@ -562,6 +612,76 @@ fun CategoryScreen(
                 title = if (t.move) "Move ${t.items.size} to…" else "Copy ${t.items.size} to…",
                 onPick = { dir -> pendingTransfer = null; transfer(t.items, dir, t.move) },
                 onDismiss = { pendingTransfer = null },
+            )
+        }
+    }
+}
+
+@Composable
+private fun DocumentTypeFilterBar(
+    totalCount: Int,
+    typeCounts: List<Pair<String, Int>>,
+    selectedExt: String?,
+    onSelect: (String?) -> Unit,
+) {
+    val chipShape = RoundedCornerShape(50)
+    val chipColors = FilterChipDefaults.filterChipColors(
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f),
+        labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.20f),
+        selectedLabelColor = MaterialTheme.colorScheme.primary,
+    )
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        item(key = "__all__") {
+            val isSelected = selectedExt == null
+            FilterChip(
+                selected = isSelected,
+                onClick = { onSelect(null) },
+                shape = chipShape,
+                colors = chipColors,
+                border = FilterChipDefaults.filterChipBorder(
+                    enabled = true,
+                    selected = isSelected,
+                    borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
+                    borderWidth = 1.dp,
+                    selectedBorderWidth = 1.2.dp,
+                ),
+                label = {
+                    Text(
+                        "All ($totalCount)",
+                        fontSize = 12.sp,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                    )
+                },
+            )
+        }
+        items(typeCounts, key = { it.first }) { (ext, count) ->
+            val isSelected = selectedExt == ext
+            FilterChip(
+                selected = isSelected,
+                onClick = { onSelect(if (isSelected) null else ext) },
+                shape = chipShape,
+                colors = chipColors,
+                border = FilterChipDefaults.filterChipBorder(
+                    enabled = true,
+                    selected = isSelected,
+                    borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
+                    borderWidth = 1.dp,
+                    selectedBorderWidth = 1.2.dp,
+                ),
+                label = {
+                    Text(
+                        "${ext.uppercase()} ($count)",
+                        fontSize = 12.sp,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                    )
+                },
             )
         }
     }
