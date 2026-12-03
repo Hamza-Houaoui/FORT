@@ -25,7 +25,7 @@ data class AppIcon(
     @DrawableRes val mono: Int,
     val isDefault: Boolean,
 ) {
-    enum class Group(val label: String) { MIXES("Mixes"), ORIGINALS("Originals"), CLASSIC("Classic") }
+    enum class Group(val label: String) { MIXES("Signature"), ORIGINALS("Editions"), CLASSIC("Classic") }
 }
 
 /**
