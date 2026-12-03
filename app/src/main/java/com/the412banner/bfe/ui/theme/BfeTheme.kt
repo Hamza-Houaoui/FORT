@@ -287,8 +287,8 @@ private fun classicColorScheme(dark: Boolean, palette: BfePalette) =
                 tertiaryContainer = lerp(base.surfaceContainerHigh, accent2, 0.24f),
                 onTertiaryContainer = lerp(accent2, base.onSurface, 0.55f),
                 surfaceTint = accent,
-                outline = lerp(base.outline, accent, 0.55f),
-                outlineVariant = lerp(base.outlineVariant, accent, 0.32f),
+                outline = lerp(base.outline, accent, 0.72f),
+                outlineVariant = lerp(base.outlineVariant, accent, 0.42f),
                 inversePrimary = lerp(accent, Color.Black, 0.30f),
             )
         } else {
@@ -306,8 +306,8 @@ private fun classicColorScheme(dark: Boolean, palette: BfePalette) =
                 tertiaryContainer = lerp(Color.White, accent2, 0.16f),
                 onTertiaryContainer = lerp(accent2, base.onSurface, 0.45f),
                 surfaceTint = accent,
-                outline = lerp(base.outline, accent, 0.55f),
-                outlineVariant = lerp(base.outlineVariant, accent, 0.30f),
+                outline = lerp(base.outline, accent, 0.72f),
+                outlineVariant = lerp(base.outlineVariant, accent, 0.40f),
                 inversePrimary = lerp(accent, Color.White, 0.35f),
             )
         }

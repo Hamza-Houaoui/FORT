@@ -299,7 +299,14 @@ private fun MainSettings(
             PalettePicker(
                 selected = ThemeSettings.palette,
                 dark = paletteDark,
-                onPick = { p -> if (p != ThemeSettings.palette) change { ThemeSettings.setPalette(context, p) } },
+                onPick = { p ->
+                    if (p != ThemeSettings.palette || ThemeSettings.dynamicColor) {
+                        change {
+                            if (ThemeSettings.dynamicColor) ThemeSettings.setDynamic(context, false)
+                            ThemeSettings.setPalette(context, p)
+                        }
+                    }
+                },
             )
         }
         Column(modifier = Modifier.settingsBlock()) {
