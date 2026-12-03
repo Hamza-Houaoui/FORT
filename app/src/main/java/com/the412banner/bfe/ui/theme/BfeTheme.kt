@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -213,8 +214,7 @@ fun BfeTheme(style: UiStyle? = null, edgeToEdge: Boolean = false, forceDark: Boo
     val scheme = aurora?.scheme ?: when {
         ThemeSettings.dynamicColor && ThemeSettings.dynamicSupported ->
             if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        dark -> DarkColors
-        else -> LightColors
+        else -> classicColorScheme(dark, ThemeSettings.palette)
     }
 
     // System bars follow the app. Classic: the status bar takes the toolbar colour, the navigation bar
@@ -259,3 +259,56 @@ fun BfeTheme(style: UiStyle? = null, edgeToEdge: Boolean = false, forceDark: Boo
 
 /** Plain (non-observable) memo of what the theme last did to the window. */
 private class WindowModeHolder(var edgeToEdge: Boolean = false)
+
+/**
+ * Classic color scheme with optional [BfePalette] accent applied to buttons, button contours
+ * (`outline` / `outlineVariant`), containers, and icons. [BfePalette.NEUTRAL] keeps BFE's exact
+ * original navy + blue Classic colors unchanged.
+ */
+private fun classicColorScheme(dark: Boolean, palette: BfePalette) =
+    (if (dark) DarkColors else LightColors).let { base ->
+        if (palette == BfePalette.NEUTRAL) return@let base
+        val p = paletteColors(palette, dark)
+        val accent = p.accent
+        val onAccent = p.onAccent
+        val accent2 = p.accent2
+        if (dark) {
+            base.copy(
+                primary = accent,
+                onPrimary = onAccent,
+                primaryContainer = lerp(base.surfaceContainerHigh, accent, 0.30f),
+                onPrimaryContainer = lerp(accent, base.onSurface, 0.55f),
+                secondary = lerp(accent, base.onSurfaceVariant, 0.35f),
+                onSecondary = onAccent,
+                secondaryContainer = lerp(base.surfaceContainerHigh, accent, 0.22f),
+                onSecondaryContainer = lerp(accent, base.onSurface, 0.65f),
+                tertiary = accent2,
+                onTertiary = onAccent,
+                tertiaryContainer = lerp(base.surfaceContainerHigh, accent2, 0.24f),
+                onTertiaryContainer = lerp(accent2, base.onSurface, 0.55f),
+                surfaceTint = accent,
+                outline = lerp(base.outline, accent, 0.55f),
+                outlineVariant = lerp(base.outlineVariant, accent, 0.32f),
+                inversePrimary = lerp(accent, Color.Black, 0.30f),
+            )
+        } else {
+            base.copy(
+                primary = accent,
+                onPrimary = onAccent,
+                primaryContainer = lerp(Color.White, accent, 0.16f),
+                onPrimaryContainer = lerp(accent, base.onSurface, 0.45f),
+                secondary = lerp(accent, base.onSurfaceVariant, 0.35f),
+                onSecondary = onAccent,
+                secondaryContainer = lerp(Color.White, accent, 0.14f),
+                onSecondaryContainer = lerp(accent, base.onSurface, 0.50f),
+                tertiary = accent2,
+                onTertiary = onAccent,
+                tertiaryContainer = lerp(Color.White, accent2, 0.16f),
+                onTertiaryContainer = lerp(accent2, base.onSurface, 0.45f),
+                surfaceTint = accent,
+                outline = lerp(base.outline, accent, 0.55f),
+                outlineVariant = lerp(base.outlineVariant, accent, 0.30f),
+                inversePrimary = lerp(accent, Color.White, 0.35f),
+            )
+        }
+    }

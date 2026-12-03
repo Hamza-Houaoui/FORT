@@ -4,6 +4,7 @@ import com.the412banner.bfe.ui.components.bfeTopBarColors
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -274,20 +275,32 @@ private fun MainSettings(
                 }
             }
         }
-        if (aurora) {
-            Column(modifier = Modifier.settingsBlock()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.Palette, null, tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(16.dp))
+        val paletteDark = when (ThemeSettings.mode) {
+            ThemeSettings.Mode.SYSTEM -> isSystemInDarkTheme()
+            ThemeSettings.Mode.LIGHT -> false
+            ThemeSettings.Mode.DARK -> true
+        }
+        Column(modifier = Modifier.settingsBlock()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Palette, null, tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(16.dp))
+                Column {
                     Text("Palette", style = MaterialTheme.typography.bodyLarge)
+                    if (!aurora) {
+                        Text(
+                            "Colors buttons, outlines, and icons in Classic mode.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
-                Spacer(Modifier.height(8.dp))
-                PalettePicker(
-                    selected = ThemeSettings.palette,
-                    dark = LocalGlass.current.palette.dark,
-                    onPick = { p -> if (p != ThemeSettings.palette) change { ThemeSettings.setPalette(context, p) } },
-                )
             }
+            Spacer(Modifier.height(8.dp))
+            PalettePicker(
+                selected = ThemeSettings.palette,
+                dark = paletteDark,
+                onPick = { p -> if (p != ThemeSettings.palette) change { ThemeSettings.setPalette(context, p) } },
+            )
         }
         Column(modifier = Modifier.settingsBlock()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
