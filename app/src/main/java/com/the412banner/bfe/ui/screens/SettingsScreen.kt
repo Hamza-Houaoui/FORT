@@ -476,7 +476,7 @@ private fun MainSettings(
         SettingRow(
             icon = Icons.Filled.Code,
             title = "Source code on GitHub",
-            subtitle = "github.com/The412Banner/BFE",
+            subtitle = "github.com/Hamza-Houaoui/FORT",
             onClick = { UpdateManager.openUrl(context, UpdateManager.REPO_PAGE) },
             trailing = { Icon(Icons.Filled.OpenInNew, null) },
         )

@@ -51,7 +51,7 @@ import kotlin.coroutines.coroutineContext
  */
 object UpdateManager {
     private const val TAG = "BFE_UPDATE"
-    private const val REPO = "The412Banner/BFE"
+    private const val REPO = "Hamza-Houaoui/FORT"
     const val RELEASES_PAGE = "https://github.com/$REPO/releases/latest"
     const val REPO_PAGE = "https://github.com/$REPO"
     private const val MANIFEST_URL = "https://raw.githubusercontent.com/$REPO/manifest/update.json"
