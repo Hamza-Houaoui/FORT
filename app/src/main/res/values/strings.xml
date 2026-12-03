@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Banners File Explorer</string>
-    <!-- BFE's built-in HTML viewer, as listed in other apps' Open with sheet. -->
-    <string name="html_viewer_label">BFE HTML Viewer</string>
+    <string name="app_name">FORT</string>
+    <!-- FORT's built-in HTML viewer, as listed in other apps' Open with sheet. -->
+    <string name="html_viewer_label">FORT HTML Viewer</string>
     <!-- Second entry in other apps' Open with sheet: one-tap extract into a folder named after the archive. -->
     <string name="quick_extract_label">Extract to ./&lt;Archive name&gt;/</string>
-    <!-- BFE's own photo viewer and video / audio player, as other apps' Open with list shows them. -->
-    <string name="viewer_label">BFE Viewer</string>
-    <string name="player_label">BFE Player</string>
-    <!-- BFE's document viewer (PDF, office documents, e-books, text), as other apps' Open with list shows it. -->
-    <string name="documents_label">BFE Documents</string>
+    <!-- FORT's own photo viewer and video / audio player, as other apps' Open with list shows them. -->
+    <string name="viewer_label">FORT Viewer</string>
+    <string name="player_label">FORT Player</string>
+    <!-- FORT's document viewer (PDF, office documents, e-books, text), as other apps' Open with list shows it. -->
+    <string name="documents_label">FORT Documents</string>
 </resources>
