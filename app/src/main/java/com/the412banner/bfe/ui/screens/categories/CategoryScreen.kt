@@ -38,7 +38,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -52,6 +51,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FileCopy
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.MoreVert
@@ -69,8 +69,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -464,6 +462,10 @@ fun CategoryScreen(
                 sortBy = sortBy,
                 sortDesc = sortDesc,
                 dateLabel = if (category == MediaCategory.RECENT) "Date added" else "Date modified",
+                filterTypes = docTypeCounts,
+                totalCount = allItems?.size ?: 0,
+                selectedExt = selectedExt,
+                onSelectExt = { selectedExt = it },
                 onBack = { if (selectionMode) endSelection() else onBack() },
                 onSearch = { showSearch = !showSearch; if (!showSearch) query = "" },
                 onToggleView = { grid = !grid; prefs.edit().putBoolean("${prefKey}_grid", grid).apply() },
@@ -481,15 +483,6 @@ fun CategoryScreen(
                     singleLine = true,
                     placeholder = { Text("Search ${category.title.lowercase()}", fontSize = 13.sp) },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-                )
-            }
-
-            if (category == MediaCategory.DOCUMENTS && docTypeCounts.isNotEmpty() && !selectionMode) {
-                DocumentTypeFilterBar(
-                    totalCount = allItems?.size ?: 0,
-                    typeCounts = docTypeCounts,
-                    selectedExt = selectedExt,
-                    onSelect = { selectedExt = it },
                 )
             }
 
@@ -618,76 +611,6 @@ fun CategoryScreen(
 }
 
 @Composable
-private fun DocumentTypeFilterBar(
-    totalCount: Int,
-    typeCounts: List<Pair<String, Int>>,
-    selectedExt: String?,
-    onSelect: (String?) -> Unit,
-) {
-    val chipShape = RoundedCornerShape(50)
-    val chipColors = FilterChipDefaults.filterChipColors(
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f),
-        labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.20f),
-        selectedLabelColor = MaterialTheme.colorScheme.primary,
-    )
-    LazyRow(
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        item(key = "__all__") {
-            val isSelected = selectedExt == null
-            FilterChip(
-                selected = isSelected,
-                onClick = { onSelect(null) },
-                shape = chipShape,
-                colors = chipColors,
-                border = FilterChipDefaults.filterChipBorder(
-                    enabled = true,
-                    selected = isSelected,
-                    borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                    selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
-                    borderWidth = 1.dp,
-                    selectedBorderWidth = 1.2.dp,
-                ),
-                label = {
-                    Text(
-                        "All ($totalCount)",
-                        fontSize = 12.sp,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                    )
-                },
-            )
-        }
-        items(typeCounts, key = { it.first }) { (ext, count) ->
-            val isSelected = selectedExt == ext
-            FilterChip(
-                selected = isSelected,
-                onClick = { onSelect(if (isSelected) null else ext) },
-                shape = chipShape,
-                colors = chipColors,
-                border = FilterChipDefaults.filterChipBorder(
-                    enabled = true,
-                    selected = isSelected,
-                    borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                    selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
-                    borderWidth = 1.dp,
-                    selectedBorderWidth = 1.2.dp,
-                ),
-                label = {
-                    Text(
-                        "${ext.uppercase()} ($count)",
-                        fontSize = 12.sp,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                    )
-                },
-            )
-        }
-    }
-}
-
-@Composable
 private fun CategoryTopBar(
     title: String,
     subtitle: String?,
@@ -696,6 +619,10 @@ private fun CategoryTopBar(
     sortBy: String,
     sortDesc: Boolean,
     dateLabel: String,
+    filterTypes: List<Pair<String, Int>>,
+    totalCount: Int,
+    selectedExt: String?,
+    onSelectExt: (String?) -> Unit,
     onBack: () -> Unit,
     onSearch: () -> Unit,
     onToggleView: () -> Unit,
@@ -703,6 +630,7 @@ private fun CategoryTopBar(
     onSelectAll: () -> Unit,
 ) {
     var sortMenu by remember { mutableStateOf(false) }
+    var filterMenu by remember { mutableStateOf(false) }
     TopAppBar(
         title = {
             Column {
@@ -720,6 +648,46 @@ private fun CategoryTopBar(
                 IconButton(onClick = onSelectAll) { Icon(Icons.Filled.SelectAll, "Select all") }
             } else {
                 IconButton(onClick = onSearch) { Icon(Icons.Filled.Search, "Search") }
+                if (filterTypes.isNotEmpty()) {
+                    Box {
+                        IconButton(onClick = { filterMenu = true }) {
+                            Icon(
+                                Icons.Filled.FilterList,
+                                contentDescription = "Filter by type",
+                                tint = if (selectedExt != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                        BfeDropdownMenu(
+                            expanded = filterMenu,
+                            onDismissRequest = { filterMenu = false },
+                            modifier = Modifier.outlinedMenuCard(),
+                        ) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = if (selectedExt == null) "All ($totalCount)  ✓" else "All ($totalCount)",
+                                        fontWeight = if (selectedExt == null) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (selectedExt == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                    )
+                                },
+                                onClick = { filterMenu = false; onSelectExt(null) },
+                            )
+                            filterTypes.forEach { (ext, count) ->
+                                val active = selectedExt == ext
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = if (active) "${ext.uppercase()} ($count)  ✓" else "${ext.uppercase()} ($count)",
+                                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                        )
+                                    },
+                                    onClick = { filterMenu = false; onSelectExt(if (active) null else ext) },
+                                )
+                            }
+                        }
+                    }
+                }
                 IconButton(onClick = onToggleView) { Icon(if (grid) Icons.Filled.ViewList else Icons.Filled.GridView, if (grid) "List view" else "Grid view") }
                 Box {
                     IconButton(onClick = { sortMenu = true }) { Icon(Icons.Filled.Sort, "Sort") }
