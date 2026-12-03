@@ -7,6 +7,7 @@ import coil.decode.VideoFrameDecoder
 import com.the412banner.bfe.appicon.AppIcons
 import com.the412banner.bfe.cloud.RemoteThumbs
 import com.the412banner.bfe.security.CredentialMigration
+import com.the412banner.bfe.ui.components.NavBarSettings
 import com.the412banner.bfe.ui.icons.FolderIconSettings
 import com.the412banner.bfe.util.ScreenRotation
 
@@ -22,6 +23,7 @@ class BfeApp : Application(), ImageLoaderFactory {
         super.onCreate()
         AppIcons.install(this)
         FolderIconSettings.load(this)
+        NavBarSettings.load(this)
         CredentialMigration.start(this)
         ScreenRotation.install(this)
         RemoteThumbs.install(this)

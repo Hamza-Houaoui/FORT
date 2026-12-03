@@ -55,11 +55,16 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -80,12 +85,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.the412banner.bfe.server.ServerManager
 import com.the412banner.bfe.ui.LaunchOrigin
+import com.the412banner.bfe.ui.components.AnimatedGlassNavBar
 import com.the412banner.bfe.ui.components.BfeDropdownMenu
 import com.the412banner.bfe.ui.components.BrandWordmark
 import com.the412banner.bfe.ui.components.CapsuleShape
 import com.the412banner.bfe.ui.components.GlassIconButton
 import com.the412banner.bfe.ui.components.GlassPillBar
 import com.the412banner.bfe.ui.components.GlassPillRail
+import com.the412banner.bfe.ui.components.NavBarItem
 import com.the412banner.bfe.ui.components.SectionLabel
 import com.the412banner.bfe.ui.components.pressScale
 import com.the412banner.bfe.ui.components.staggeredEnter
@@ -192,25 +199,86 @@ internal fun AuroraHome(
             }
         }
         val files = remember { CoordsHolder() }
-        val nav: @Composable () -> Unit = {
-            GlassIconButton(Icons.Filled.Home, "Home", onClick = {}, selected = true)
-            GlassIconButton(
-                Icons.Filled.FolderOpen, "Browse files",
-                onClick = { launchFrom(files); onOpenFiles() },
-                modifier = Modifier.onGloballyPositioned { files.coords = it },
-            )
-            com.the412banner.bfe.ui.components.AccentFab(
-                Icons.Filled.Add, "Add app storage", onClick = appStorage.add,
-                modifier = Modifier.padding(if (landscape) PaddingValues(vertical = 4.dp) else PaddingValues(horizontal = 4.dp)),
-            )
-            GlassIconButton(Icons.Filled.Settings, "Settings", onClick = onOpenSettings)
-            HomeMoreButton(onOpenFiles = { launchFrom(files); onOpenFiles() }, onRefresh = onRefresh, onOpenSettings = onOpenSettings)
+        val scope = rememberCoroutineScope()
+        var activeTab by remember { mutableIntStateOf(0) }
+        var moreMenu by remember { mutableStateOf(false) }
+        var showAbout by remember { mutableStateOf(false) }
+        val checkForUpdates = rememberUpdateCheck()
+        LaunchedEffect(moreMenu) {
+            if (!moreMenu && activeTab == 4) activeTab = 0
+        }
+        fun tapAndRun(index: Int, action: () -> Unit) {
+            activeTab = index
+            scope.launch {
+                delay(140)
+                action()
+                delay(180)
+                if (!moreMenu) activeTab = 0
+            }
         }
         if (landscape) {
-            GlassPillRail(Modifier.align(Alignment.CenterStart).padding(start = 12.dp)) { nav() }
+            GlassPillRail(Modifier.align(Alignment.CenterStart).padding(start = 12.dp)) {
+                GlassIconButton(Icons.Filled.Home, "Home", onClick = {}, selected = true)
+                GlassIconButton(
+                    Icons.Filled.FolderOpen, "Browse files",
+                    onClick = { launchFrom(files); onOpenFiles() },
+                    modifier = Modifier.onGloballyPositioned { files.coords = it },
+                )
+                com.the412banner.bfe.ui.components.AccentFab(
+                    Icons.Filled.Add, "Add app storage", onClick = appStorage.add,
+                    modifier = Modifier.padding(vertical = 4.dp),
+                )
+                GlassIconButton(Icons.Filled.Settings, "Settings", onClick = onOpenSettings)
+                HomeMoreButton(onOpenFiles = { launchFrom(files); onOpenFiles() }, onRefresh = onRefresh, onOpenSettings = onOpenSettings)
+            }
         } else {
-            GlassPillBar(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)) { nav() }
+            val navItems = listOf(
+                NavBarItem(Icons.Filled.Home, "Home", onClick = { activeTab = 0 }),
+                NavBarItem(Icons.Filled.FolderOpen, "Files", onClick = { tapAndRun(1) { onOpenFiles() } }),
+                NavBarItem(Icons.Filled.Add, "Add", onClick = { tapAndRun(2) { appStorage.add() } }),
+                NavBarItem(Icons.Filled.Settings, "Settings", onClick = { tapAndRun(3) { onOpenSettings() } }),
+                NavBarItem(
+                    Icons.Filled.MoreVert,
+                    "More",
+                    onClick = { activeTab = 4; moreMenu = true },
+                    menu = {
+                        BfeDropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Open file manager") },
+                                leadingIcon = { Icon(Icons.Filled.FolderOpen, null, tint = MaterialTheme.colorScheme.primary) },
+                                onClick = { moreMenu = false; onOpenFiles() },
+                            )
+                            MenuItemDivider()
+                            DropdownMenuItem(
+                                text = { Text("Refresh") },
+                                leadingIcon = { Icon(Icons.Filled.Refresh, null, tint = MaterialTheme.colorScheme.primary) },
+                                onClick = { moreMenu = false; onRefresh() },
+                            )
+                            MenuItemDivider()
+                            DropdownMenuItem(
+                                text = { Text("Check for updates") },
+                                leadingIcon = { Icon(Icons.Filled.SystemUpdate, null, tint = MaterialTheme.colorScheme.primary) },
+                                onClick = { moreMenu = false; checkForUpdates() },
+                            )
+                            MenuItemDivider()
+                            DropdownMenuItem(
+                                text = { Text("About") },
+                                leadingIcon = { Icon(Icons.Filled.Info, null, tint = MaterialTheme.colorScheme.primary) },
+                                onClick = { moreMenu = false; showAbout = true },
+                            )
+                        }
+                    },
+                ),
+            )
+            AnimatedGlassNavBar(
+                items = navItems,
+                selectedIndex = activeTab,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            )
         }
+        if (showAbout) HomeAboutDialog(onDismiss = { showAbout = false }, onOpenSettings = onOpenSettings)
     }
 }
 

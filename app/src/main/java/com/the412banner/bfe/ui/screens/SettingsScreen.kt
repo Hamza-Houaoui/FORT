@@ -81,6 +81,8 @@ import androidx.compose.ui.unit.sp
 import com.the412banner.bfe.BuildConfig
 import com.the412banner.bfe.ui.components.BRAND_NAME
 import com.the412banner.bfe.ui.components.FolderIconPicker
+import com.the412banner.bfe.ui.components.NavBarSettings
+import com.the412banner.bfe.ui.components.NavBarStylePicker
 import com.the412banner.bfe.ui.components.PalettePicker
 import com.the412banner.bfe.ui.icons.FolderIconSettings
 import com.the412banner.bfe.ui.screens.home.HomePrefs
@@ -388,6 +390,28 @@ private fun MainSettings(
                 selected = FolderIconSettings.pack,
                 onPick = { p -> if (p != FolderIconSettings.pack) FolderIconSettings.setPack(context, p) },
             )
+        }
+        // Bottom navigation bar tap-feedback style picker (AnimatedGlassNavBar.kt / NavBarStylePicker.kt).
+        if (aurora) {
+            Column(modifier = Modifier.settingsBlock()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(16.dp))
+                    Column {
+                        Text("Navigation bar", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "Tap feedback style for Home and File Manager bottom bars.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                NavBarStylePicker(
+                    selected = NavBarSettings.style,
+                    onPick = { st -> if (st != NavBarSettings.style) NavBarSettings.setStyle(context, st) },
+                )
+            }
         }
         // Launcher icon picker (AppIconSetting.kt).
         AppIconSetting()

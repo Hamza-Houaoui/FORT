@@ -170,9 +170,11 @@ import com.the412banner.bfe.storage.Loc
 import com.the412banner.bfe.storage.PinnedLocation
 import com.the412banner.bfe.ui.components.AccentButton
 import com.the412banner.bfe.ui.components.AccentFab
+import com.the412banner.bfe.ui.components.AnimatedGlassNavBar
 import com.the412banner.bfe.ui.components.BfeDropdownMenu
 import com.the412banner.bfe.ui.components.BrandWordmark
 import com.the412banner.bfe.ui.components.CapsuleShape
+import com.the412banner.bfe.ui.components.NavBarItem
 import com.the412banner.bfe.ui.components.GlassChip
 import com.the412banner.bfe.ui.components.GlassIconButton
 import com.the412banner.bfe.ui.components.GlassPillBar
@@ -1362,9 +1364,105 @@ internal fun AuroraFmChrome(
                 AnimatedVisibility(visible = selection != null, enter = selEnter, exit = selExit) {
                     shownSelection?.let { SelectionPill(it, wide = false, modifier = Modifier.padding(bottom = 8.dp)) }
                 }
-                val count = 4 + (if (onHome != null) 1 else 0) + (if (!pickMode) 2 else 0)
-                val size = ((availableWidth - 24.dp - 16.dp - 8.dp) / (count + 0.3f)).coerceIn(36.dp, 44.dp)
-                GlassPillBar { buttons(false, size) }
+                var fmActiveIdx by remember { mutableIntStateOf(if (onHome != null) 1 else 0) }
+                var newMenu by remember { mutableStateOf(false) }
+                var sortMenu by remember { mutableStateOf(false) }
+                var toolsMenu by remember { mutableStateOf(false) }
+                val navItems = buildList {
+                    add(
+                        NavBarItem(
+                            icon = Icons.Filled.ArrowBack,
+                            label = "Back",
+                            enabled = active.canGoUp,
+                            onClick = {
+                                fmActiveIdx = 0
+                                if (active.isAlt) active.altUp()
+                                else {
+                                    val parent = File(active.path).parentFile
+                                    if (active.canGoUp && parent != null && parent.exists()) active.onOpenDir(parent)
+                                }
+                            },
+                        ),
+                    )
+                    if (onHome != null) {
+                        val homeIdx = size
+                        add(NavBarItem(Icons.Filled.Home, "Home", onClick = { fmActiveIdx = homeIdx; onHome() }))
+                    }
+                    val searchIdx = size
+                    add(
+                        NavBarItem(
+                            icon = Icons.Filled.Search,
+                            label = "Search",
+                            enabled = browsing,
+                            highlighted = active.showSearch,
+                            onClick = {
+                                fmActiveIdx = searchIdx
+                                active.showSearch = !active.showSearch
+                                if (!active.showSearch) active.searchQuery = ""
+                            },
+                        ),
+                    )
+                    if (!pickMode) {
+                        val newIdx = size
+                        add(
+                            NavBarItem(
+                                icon = Icons.Filled.Add,
+                                label = "New",
+                                enabled = canNew,
+                                onClick = { fmActiveIdx = newIdx; newMenu = true },
+                                menu = {
+                                    BfeDropdownMenu(expanded = newMenu, onDismissRequest = { newMenu = false }) {
+                                        FmNewMenuItems(active, onDone = { newMenu = false })
+                                    }
+                                },
+                            ),
+                        )
+                    }
+                    val sortIdx = size
+                    add(
+                        NavBarItem(
+                            icon = Icons.Filled.Sort,
+                            label = "Sort",
+                            enabled = browsing,
+                            onClick = { fmActiveIdx = sortIdx; sortMenu = true },
+                            menu = {
+                                BfeDropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                                    FmSortMenuItems(active, prefs, onDone = { sortMenu = false })
+                                }
+                            },
+                        ),
+                    )
+                    if (!pickMode) {
+                        val dualIdx = size
+                        add(
+                            NavBarItem(
+                                icon = Icons.Filled.ViewColumn,
+                                label = if (dualPane) "Single" else "Dual",
+                                highlighted = dualPane,
+                                onClick = { fmActiveIdx = dualIdx; onToggleDualPane() },
+                            ),
+                        )
+                        val moreIdx = size
+                        add(
+                            NavBarItem(
+                                icon = Icons.Filled.MoreVert,
+                                label = "More",
+                                onClick = { fmActiveIdx = moreIdx; toolsMenu = true },
+                                menu = {
+                                    BfeDropdownMenu(expanded = toolsMenu, onDismissRequest = { toolsMenu = false }) {
+                                        FmToolsMenuItems(active, browsing, onOpenSettings, onDone = { toolsMenu = false })
+                                    }
+                                },
+                            ),
+                        )
+                    }
+                }
+                AnimatedGlassNavBar(
+                    items = navItems,
+                    selectedIndex = fmActiveIdx,
+                    compact = navItems.size > 5,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
     }
