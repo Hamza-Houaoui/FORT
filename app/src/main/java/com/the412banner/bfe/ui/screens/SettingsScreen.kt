@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material.icons.filled.OpenInNew
@@ -78,7 +79,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.the412banner.bfe.BuildConfig
 import com.the412banner.bfe.ui.components.BRAND_NAME
+import com.the412banner.bfe.ui.components.FolderIconPicker
 import com.the412banner.bfe.ui.components.PalettePicker
+import com.the412banner.bfe.ui.icons.FolderIconSettings
 import com.the412banner.bfe.ui.screens.home.HomePrefs
 import com.the412banner.bfe.ui.screens.server.ServerScreen
 import com.the412banner.bfe.ui.theme.LocalGlass
@@ -345,6 +348,26 @@ private fun MainSettings(
                     ) { Text(r.label) }
                 }
             }
+        }
+        // Folder icon pack picker (FolderIconPack.kt / FolderIconPicker.kt).
+        Column(modifier = Modifier.settingsBlock()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Folder, null, tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(16.dp))
+                Column {
+                    Text("Folder icons", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "Switch folder artwork across all listings immediately.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            FolderIconPicker(
+                selected = FolderIconSettings.pack,
+                onPick = { p -> if (p != FolderIconSettings.pack) FolderIconSettings.setPack(context, p) },
+            )
         }
         // Launcher icon picker (AppIconSetting.kt).
         AppIconSetting()

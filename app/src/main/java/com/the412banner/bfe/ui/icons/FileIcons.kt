@@ -27,23 +27,25 @@ object FileIcons {
     /** Faded hidden (dot) entries: same picture, drawn lighter. */
     const val HIDDEN_ALPHA = 0.5f
 
-    val FOLDER = R.drawable.ic_bfe_folder
+    val FOLDER: Int
+        @DrawableRes get() = FolderIconSettings.pack.defaultIcon
 
     /** The open folder: "Open as folder" / browsing inside an archive, empty-folder states. */
-    val FOLDER_OPEN = R.drawable.ic_bfe_folder_open
+    val FOLDER_OPEN: Int
+        @DrawableRes get() = FolderIconSettings.pack.openIcon
 
     // Folders that get an emblem on the flap, matched on the folder's own name (case-insensitive).
-    private val SPECIAL_FOLDERS: Map<String, Int> = buildMap {
-        listOf("download", "downloads").forEach { put(it, R.drawable.ic_bfe_folder_download) }
+    private val SPECIAL_FOLDERS: Map<String, FolderKind> = buildMap {
+        listOf("download", "downloads").forEach { put(it, FolderKind.DOWNLOAD) }
         listOf("dcim", "pictures", "screenshots", "camera", "photos", "images", "wallpapers")
-            .forEach { put(it, R.drawable.ic_bfe_folder_pictures) }
+            .forEach { put(it, FolderKind.PICTURES) }
         listOf("music", "audio", "ringtones", "notifications", "alarms", "podcasts", "audiobooks", "recordings")
-            .forEach { put(it, R.drawable.ic_bfe_folder_music) }
-        listOf("movies", "videos", "video").forEach { put(it, R.drawable.ic_bfe_folder_movies) }
-        listOf("documents", "docs").forEach { put(it, R.drawable.ic_bfe_folder_documents) }
-        put("android", R.drawable.ic_bfe_folder_android)
-        listOf("games", "game", "winlator", "roms", "emulation").forEach { put(it, R.drawable.ic_bfe_folder_games) }
-        listOf("bfe backups", "backups", "backup").forEach { put(it, R.drawable.ic_bfe_folder_backups) }
+            .forEach { put(it, FolderKind.MUSIC) }
+        listOf("movies", "videos", "video").forEach { put(it, FolderKind.MOVIES) }
+        listOf("documents", "docs").forEach { put(it, FolderKind.DOCUMENTS) }
+        put("android", FolderKind.ANDROID)
+        listOf("games", "game", "winlator", "roms", "emulation").forEach { put(it, FolderKind.GAMES) }
+        listOf("bfe backups", "backups", "backup").forEach { put(it, FolderKind.BACKUPS) }
     }
 
     // Everything BFE can unpack (SevenZip.SUPPORTED + ExtraFormats) plus the usual container formats.
@@ -89,7 +91,10 @@ object FileIcons {
     @DrawableRes
     fun forName(name: String, isDir: Boolean, mime: String? = null): Int {
         val lower = name.lowercase()
-        if (isDir) return SPECIAL_FOLDERS[lower.trim()] ?: FOLDER
+        if (isDir) {
+            val kind = SPECIAL_FOLDERS[lower.trim()] ?: FolderKind.DEFAULT
+            return FolderIconSettings.pack.iconFor(kind)
+        }
         if (lower == "payload.bin") return R.drawable.ic_bfe_file_payload
         val ext = lower.substringAfterLast('.', "")
         return when {

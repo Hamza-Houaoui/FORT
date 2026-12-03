@@ -197,6 +197,59 @@ def folder(kind=None, open_=False):
     return s
 
 
+# ---- Extra folder packs (extensible: add a builder + entry in EXTRA_FOLDER_PACKS) ----
+
+AURORA_BLUE_BACK_D = (
+    "M4,11 A3,3 0 0 1 7,8 H16.4 C17.5,8 18.5,8.5 19.2,9.3 L21.1,11.6 "
+    "H41 A3,3 0 0 1 44,14.6 V37.5 A3,3 0 0 1 41,40.5 H7 A3,3 0 0 1 4,37.5 Z"
+)
+AURORA_BLUE_FRONT_D = rr(4.0, 16.5, 40.0, 24.0, 3.2)
+
+
+def folder_aurora_blue(kind=None, open_=False):
+    s = []
+    # soft contact shadow
+    s.append(P(AURORA_BLUE_BACK_D, INK, fa=0.14, ty=0.9))
+    # deep sapphire back panel + tab
+    s.append(P(AURORA_BLUE_BACK_D, Lin(4, 8, 44, 40, [(0, "#1E40AF"), (1, "#1E3A8A")])))
+    # glowing frosted glass sheet peeking inside
+    if open_:
+        s.append(P(rr(8.5, 11.8, 31.0, 16.0, 1.5),
+                   Lin(0, 11.8, 0, 27.8, [(0, "#BAE6FD", 0.88), (1, "#38BDF8", 0.35)])))
+    else:
+        s.append(P(rr(8.5, 13.0, 31.0, 8.0, 1.5),
+                   Lin(0, 13.0, 0, 21.0, [(0, "#BAE6FD", 0.85), (1, "#38BDF8", 0.35)])))
+    # frosted glass front flap
+    front_grad = Lin(6, 16, 42, 41, [(0, "#60A5FA", 0.88), (0.5, "#3B82F6", 0.80), (1, "#1D4ED8", 0.94)])
+    if open_:
+        s.append(P("M8.9,19.4 H45.5 L45.0,21.5 H8.4 Z",
+                   Lin(0, 19.4, 0, 21.5, [(0, "#0B1E4A", 0.0), (1, "#0B1E4A", 0.32)])))
+        s.append(P(FRONT_OPEN_D, front_grad))
+        s.append(P("M9.7,22.35 H44.8 L44.62,23.05 H9.52 Z", "#E0F2FE", fa=0.85))
+        s.append(P(FRONT_OPEN_D, None, stroke="#93C5FD", sw=0.9, sa=0.60))
+    else:
+        s.append(P(AURORA_BLUE_FRONT_D, front_grad))
+        s.append(P("M7.2,17.2 H40.8", None, stroke="#E0F2FE", sw=1.0, sa=0.85))
+        s.append(P(AURORA_BLUE_FRONT_D, None, stroke="#93C5FD", sw=0.9, sa=0.55))
+    s.append(P(AURORA_BLUE_BACK_D, None, stroke="#60A5FA", sw=0.6, sa=0.25))
+    if kind:
+        # luminous frost emblem with subtle dark-sapphire depth behind
+        for colour, alpha, dy in (("#0F2A6B", 0.35, 0.7), ("#E0F2FE", 0.96, 0.0)):
+            for d, mode in EMB[kind]:
+                if mode == "fill":
+                    s.append(P(d, colour, fa=alpha, ty=dy))
+                elif mode == "eo":
+                    s.append(P(d, colour, fa=alpha, evenodd=True, ty=dy))
+                else:
+                    s.append(P(d, None, stroke=colour, sw=mode[1], sa=alpha, ty=dy))
+    return s
+
+
+EXTRA_FOLDER_PACKS = {
+    "aurora_blue": folder_aurora_blue,
+}
+
+
 # ---------------------------------------------------------------- file page
 
 PAGE_D = ("M11,4 H29.5 L40,14.5 V41 A3,3 0 0 1 37,44 H11 A3,3 0 0 1 8,41 V7 A3,3 0 0 1 11,4 Z")
@@ -373,6 +426,11 @@ ICONS["ic_bfe_folder"] = folder()
 ICONS["ic_bfe_folder_open"] = folder(open_=True)
 for k in ("download", "pictures", "music", "movies", "documents", "android", "games", "backups"):
     ICONS[f"ic_bfe_folder_{k}"] = folder(k)
+for pack_id, builder in EXTRA_FOLDER_PACKS.items():
+    ICONS[f"ic_bfe_folder_{pack_id}"] = builder()
+    ICONS[f"ic_bfe_folder_{pack_id}_open"] = builder(open_=True)
+    for k in ("download", "pictures", "music", "movies", "documents", "android", "games", "backups"):
+        ICONS[f"ic_bfe_folder_{pack_id}_{k}"] = builder(k)
 ICONS["ic_bfe_file"] = page()
 ICONS["ic_bfe_file_archive"] = page(C["archive"], GLYPH["archive"], above=ARCHIVE_ABOVE)
 ICONS["ic_bfe_file_disc"] = disc()
