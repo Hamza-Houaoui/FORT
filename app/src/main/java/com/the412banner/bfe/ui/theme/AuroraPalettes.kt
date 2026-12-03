@@ -23,6 +23,12 @@ enum class BfePalette(val label: String) {
     EMBER("Ember"),
     FOREST("Forest"),
     ROSE("Rose"),
+    AMETHYST("Amethyst"),
+    GOLD("Gold"),
+    CRIMSON("Crimson"),
+    CYBER("Cyber"),
+    COPPER("Copper"),
+    OBSIDIAN("Obsidian"),
 }
 
 /**
@@ -88,6 +94,42 @@ internal fun paletteColors(palette: BfePalette, dark: Boolean): PaletteColors = 
         accent = Color(0xFFFF8FB8), onAccent = Color(0xFF2A0716), accent2 = Color(0xFFD8B4FE),
         ink = Color(0xFFFBEAF1), inkMuted = Color(0xFFCFA9BA), tint = Color(0xFFFFF2F7), danger = Color(0xFFFFA3A3),
     )
+    BfePalette.AMETHYST -> PaletteColors(
+        dark = true, base = Color(0xFF100B1C),
+        blobs = listOf(Color(0xFF7C3AED), Color(0xFFA855F7), Color(0xFF4F46E5)), blobAlpha = 0.58f,
+        accent = Color(0xFFC4B5FD), onAccent = Color(0xFF1E0B3B), accent2 = Color(0xFFE9D5FF),
+        ink = Color(0xFFF3EEFF), inkMuted = Color(0xFFB5A8D6), tint = Color(0xFFF7F2FF), danger = Color(0xFFFF9B9B),
+    )
+    BfePalette.GOLD -> PaletteColors(
+        dark = true, base = Color(0xFF141108),
+        blobs = listOf(Color(0xFFCA8A04), Color(0xFFA16207), Color(0xFFD97706)), blobAlpha = 0.54f,
+        accent = Color(0xFFFCD34D), onAccent = Color(0xFF261B02), accent2 = Color(0xFFFDE68A),
+        ink = Color(0xFFFAF5E6), inkMuted = Color(0xFFCCC09E), tint = Color(0xFFFFFBF0), danger = Color(0xFFFF9B9B),
+    )
+    BfePalette.CRIMSON -> PaletteColors(
+        dark = true, base = Color(0xFF17090B),
+        blobs = listOf(Color(0xFFDC2626), Color(0xFF991B1B), Color(0xFFE11D48)), blobAlpha = 0.56f,
+        accent = Color(0xFFFF7A85), onAccent = Color(0xFF2D050A), accent2 = Color(0xFFFDA4AF),
+        ink = Color(0xFFFCECEE), inkMuted = Color(0xFFD4A7AC), tint = Color(0xFFFFF2F3), danger = Color(0xFFFFB4A8),
+    )
+    BfePalette.CYBER -> PaletteColors(
+        dark = true, base = Color(0xFF061317),
+        blobs = listOf(Color(0xFF00B4D8), Color(0xFF00D68F), Color(0xFF0284C7)), blobAlpha = 0.60f,
+        accent = Color(0xFF38F2FF), onAccent = Color(0xFF021A1E), accent2 = Color(0xFF6EE7B7),
+        ink = Color(0xFFE6FAFC), inkMuted = Color(0xFF92C5CC), tint = Color(0xFFEDFDFF), danger = Color(0xFFFF9B9B),
+    )
+    BfePalette.COPPER -> PaletteColors(
+        dark = true, base = Color(0xFF140F0C),
+        blobs = listOf(Color(0xFFB45309), Color(0xFF9A3412), Color(0xFF78350F)), blobAlpha = 0.54f,
+        accent = Color(0xFFF2A77A), onAccent = Color(0xFF291306), accent2 = Color(0xFFE6C29F),
+        ink = Color(0xFFF7EFEA), inkMuted = Color(0xFFC7B2A5), tint = Color(0xFFFFF5EE), danger = Color(0xFFFF9B9B),
+    )
+    BfePalette.OBSIDIAN -> PaletteColors(
+        dark = true, base = Color(0xFF070709),
+        blobs = listOf(Color(0xFF27272A), Color(0xFF3F3F46), Color(0xFF18181B)), blobAlpha = 0.52f,
+        accent = Color(0xFFE4E4E7), onAccent = Color(0xFF09090B), accent2 = Color(0xFFA1A1AA),
+        ink = Color(0xFFF4F4F5), inkMuted = Color(0xFFA1A1AA), tint = Color(0xFFFAFAFA), danger = Color(0xFFFF9B9B),
+    )
 } else when (palette) {
     BfePalette.NEUTRAL -> PaletteColors(
         dark = false, base = Color(0xFFECEFF4),
@@ -124,6 +166,42 @@ internal fun paletteColors(palette: BfePalette, dark: Boolean): PaletteColors = 
         blobs = listOf(Color(0xFFF9A8C9), Color(0xFFD8B4FE), Color(0xFFFDA4AF)), blobAlpha = 0.85f,
         accent = Color(0xFFBE185D), onAccent = White, accent2 = Color(0xFF7E22CE),
         ink = Color(0xFF26101A), inkMuted = Color(0xFF6E4E5D), tint = White, danger = Color(0xFFC0392B),
+    )
+    BfePalette.AMETHYST -> PaletteColors(
+        dark = false, base = Color(0xFFF2EEFA),
+        blobs = listOf(Color(0xFFC4B5FD), Color(0xFFD8B4FE), Color(0xFFA5B4FC)), blobAlpha = 0.88f,
+        accent = Color(0xFF6D28D9), onAccent = White, accent2 = Color(0xFF7E22CE),
+        ink = Color(0xFF1A102B), inkMuted = Color(0xFF5B4D75), tint = White, danger = Color(0xFFC0392B),
+    )
+    BfePalette.GOLD -> PaletteColors(
+        dark = false, base = Color(0xFFFAF5E6),
+        blobs = listOf(Color(0xFFFDE047), Color(0xFFFCD34D), Color(0xFFFDBA74)), blobAlpha = 0.82f,
+        accent = Color(0xFFA16207), onAccent = White, accent2 = Color(0xFFB45309),
+        ink = Color(0xFF241C08), inkMuted = Color(0xFF6E5E3A), tint = White, danger = Color(0xFFC0392B),
+    )
+    BfePalette.CRIMSON -> PaletteColors(
+        dark = false, base = Color(0xFFFCEDEE),
+        blobs = listOf(Color(0xFFFCA5A5), Color(0xFFFDA4AF), Color(0xFFFECACA)), blobAlpha = 0.86f,
+        accent = Color(0xFFB91C1C), onAccent = White, accent2 = Color(0xFFBE123C),
+        ink = Color(0xFF290D10), inkMuted = Color(0xFF734B50), tint = White, danger = Color(0xFF991B1B),
+    )
+    BfePalette.CYBER -> PaletteColors(
+        dark = false, base = Color(0xFFE6F8FA),
+        blobs = listOf(Color(0xFF67E8F9), Color(0xFF6EE7B7), Color(0xFF7DD3FC)), blobAlpha = 0.88f,
+        accent = Color(0xFF0E7490), onAccent = White, accent2 = Color(0xFF059669),
+        ink = Color(0xFF082226), inkMuted = Color(0xFF42686E), tint = White, danger = Color(0xFFC0392B),
+    )
+    BfePalette.COPPER -> PaletteColors(
+        dark = false, base = Color(0xFFF7EFEA),
+        blobs = listOf(Color(0xFFF3C6A5), Color(0xFFE8B49A), Color(0xFFE6D2B5)), blobAlpha = 0.85f,
+        accent = Color(0xFF9A3412), onAccent = White, accent2 = Color(0xFF78350F),
+        ink = Color(0xFF24160F), inkMuted = Color(0xFF6E5649), tint = White, danger = Color(0xFFB91C1C),
+    )
+    BfePalette.OBSIDIAN -> PaletteColors(
+        dark = false, base = Color(0xFFF2F2F4),
+        blobs = listOf(Color(0xFFD4D4D8), Color(0xFFE4E4E7), Color(0xFFC8C8CE)), blobAlpha = 0.80f,
+        accent = Color(0xFF18181B), onAccent = White, accent2 = Color(0xFF52525B),
+        ink = Color(0xFF09090B), inkMuted = Color(0xFF52525B), tint = White, danger = Color(0xFFC0392B),
     )
 }
 
