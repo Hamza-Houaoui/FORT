@@ -82,7 +82,7 @@ import kotlinx.coroutines.launch
 import java.io.File
 import kotlin.math.roundToInt
 
-private val METRO_PIVOTS = listOf("storage", "library", "connect")
+private val METRO_PIVOTS = listOf("storage", "library", "connect", "storage sense")
 
 /**
  * Windows Phone 8 / 8.1 Metro Pivot Hub Home screen for FORT:
@@ -112,6 +112,7 @@ internal fun MetroHome(
     val server by ServerManager.state.collectAsState()
     var moreMenu by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
+    var senseRefreshTick by remember { mutableIntStateOf(0) }
     val checkForUpdates = rememberUpdateCheck()
 
     // Live-observed connected cloud accounts (shown directly under Downloads in the `storage` tab).
@@ -247,7 +248,7 @@ internal fun MetroHome(
 
         // ── Swipeable Pivot Pages ──
         PullRefreshBox(
-            onRefresh = onRefresh,
+            onRefresh = { senseRefreshTick++; onRefresh() },
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
@@ -256,7 +257,9 @@ internal fun MetroHome(
                 state = pager,
                 modifier = Modifier.fillMaxSize(),
             ) { page ->
-                LazyColumn(
+                if (page == 3) {
+                    StorageSensePage(refreshTick = senseRefreshTick)
+                } else LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 18.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -350,7 +353,7 @@ internal fun MetroHome(
                             DropdownMenuItem(
                                 text = { Text("Refresh") },
                                 leadingIcon = { Icon(Icons.Filled.Refresh, null, tint = cs.primary) },
-                                onClick = { moreMenu = false; onRefresh() },
+                                onClick = { moreMenu = false; senseRefreshTick++; onRefresh() },
                             )
                             MenuItemDivider()
                             DropdownMenuItem(
