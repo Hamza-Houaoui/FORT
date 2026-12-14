@@ -9,10 +9,13 @@ import android.net.Uri
 import android.os.Environment
 import android.os.PowerManager
 import android.provider.Settings
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -80,6 +83,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.viewinterop.AndroidView
 import com.the412banner.bfe.R
 import com.the412banner.bfe.syncthing.StIndicator
 import com.the412banner.bfe.syncthing.indicator
@@ -130,6 +134,7 @@ internal fun SyncthingTab(
     }
 
     var showQr by remember { mutableStateOf(false) }
+    var showWebGui by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showLogs by remember { mutableStateOf(false) }
     var editFolder by remember { mutableStateOf<StFolder?>(null) }
@@ -230,8 +235,8 @@ internal fun SyncthingTab(
 
                 Spacer(Modifier.height(14.dp))
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     StCircleAction(
                         icon = Icons.Filled.PowerSettingsNew,
@@ -261,11 +266,9 @@ internal fun SyncthingTab(
                     StCircleAction(
                         icon = Icons.Filled.Language,
                         label = "web gui",
-                        enabled = isRunning,
                         onClick = {
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://${SyncthingPrefs.GUI_ADDRESS}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                            }
+                            if (isRunning) showWebGui = true
+                            else AppSnackbar.show(context, "Start Syncthing first to open Web GUI")
                         },
                     )
                     StCircleAction(
@@ -468,11 +471,15 @@ internal fun SyncthingTab(
     if (showQr && snap.myId.isNotBlank()) {
         StDeviceIdDialog(deviceId = snap.myId, onDismiss = { showQr = false })
     }
+    if (showWebGui) {
+        StWebGuiDialog(url = "http://${SyncthingPrefs.GUI_ADDRESS}", onDismiss = { showWebGui = false })
+    }
     if (showSettings) {
         StSettingsDialog(
             options = snap.options,
             myId = snap.myId,
             isRunning = isRunning,
+            onOpenWebGui = { showSettings = false; showWebGui = true },
             onDismiss = { showSettings = false },
         )
     }
@@ -1221,6 +1228,7 @@ private fun StSettingsDialog(
     options: StOptions,
     myId: String,
     isRunning: Boolean,
+    onOpenWebGui: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -1333,13 +1341,31 @@ private fun StSettingsDialog(
 
                 StSectionLabel("ADVANCED")
                 StMetroButton("open web gui (${SyncthingPrefs.GUI_ADDRESS})") {
-                    runCatching {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://${SyncthingPrefs.GUI_ADDRESS}")))
-                    }
+                    onOpenWebGui()
                 }
             }
             Spacer(Modifier.height(24.dp))
         }
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun StWebGuiDialog(url: String, onDismiss: () -> Unit) {
+    MetroFullOverlay(title = "web gui", onDismiss = onDismiss) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                WebView(ctx).apply {
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    settings.builtInZoomControls = true
+                    settings.displayZoomControls = false
+                    webViewClient = WebViewClient()
+                    loadUrl(url)
+                }
+            },
+        )
     }
 }
 
