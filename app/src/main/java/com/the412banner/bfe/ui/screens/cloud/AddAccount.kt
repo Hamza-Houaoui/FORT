@@ -83,6 +83,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import com.the412banner.bfe.cloud.CloudSection
 import com.the412banner.bfe.cloud.CloudService
+import com.the412banner.bfe.ui.theme.MetroPageHeader
+import com.the412banner.bfe.ui.theme.isMetro
 import com.the412banner.bfe.cloud.CloudServices
 import com.the412banner.bfe.cloud.CloudSetup
 import com.the412banner.bfe.cloud.FieldKind
@@ -140,11 +142,15 @@ private fun PageScaffold(title: String, onBack: () -> Unit, content: @Composable
     Scaffold(
         containerColor = bfeScreenColor(MaterialTheme.colorScheme.background),
         topBar = {
-            TopAppBar(
-                colors = bfeTopBarColors(TopAppBarDefaults.topAppBarColors()),
-                title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, "Back") } },
-            )
+            if (isMetro) {
+                MetroPageHeader(title = title, onBack = onBack)
+            } else {
+                TopAppBar(
+                    colors = bfeTopBarColors(TopAppBarDefaults.topAppBarColors()),
+                    title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, "Back") } },
+                )
+            }
         },
         content = content,
     )

@@ -95,8 +95,10 @@ import com.the412banner.bfe.ui.theme.isAurora
 import com.the412banner.bfe.ui.components.SectionLabel
 import com.the412banner.bfe.ui.theme.LookTransition
 import com.the412banner.bfe.ui.theme.MetroAccentPicker
+import com.the412banner.bfe.ui.theme.MetroPageHeader
 import com.the412banner.bfe.ui.theme.ThemeSettings
 import com.the412banner.bfe.ui.theme.UiStyle
+import com.the412banner.bfe.ui.theme.isMetro
 import com.the412banner.bfe.update.UpdateManager
 import com.the412banner.bfe.update.UpdateManager.CheckState
 import com.the412banner.bfe.util.ScreenRotation
@@ -172,20 +174,26 @@ fun SettingsScreen(onBack: () -> Unit) {
         else -> "Settings"
     }
 
+    val handleBack: () -> Unit = {
+        when {
+            licenseAsset != null -> licenseAsset = null
+            page != "main" -> page = "main"
+            else -> onBack()
+        }
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
-        TopAppBar(
-            title = { Text(title) },
-            navigationIcon = {
-                IconButton(onClick = {
-                    when {
-                        licenseAsset != null -> licenseAsset = null
-                        page != "main" -> page = "main"
-                        else -> onBack()
-                    }
-                }) { Icon(Icons.Filled.ArrowBack, "Back") }
-            },
-            colors = bfeTopBarColors(TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)),
-        )
+        if (isMetro) {
+            MetroPageHeader(title = title, onBack = handleBack)
+        } else {
+            TopAppBar(
+                title = { Text(title) },
+                navigationIcon = {
+                    IconButton(onClick = handleBack) { Icon(Icons.Filled.ArrowBack, "Back") }
+                },
+                colors = bfeTopBarColors(TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)),
+            )
+        }
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when {
                 licenseAsset != null -> LicenseText(licenseAsset!!)

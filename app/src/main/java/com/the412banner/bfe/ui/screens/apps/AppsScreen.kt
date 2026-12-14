@@ -93,6 +93,8 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.the412banner.bfe.ui.theme.MetroPageHeader
+import com.the412banner.bfe.ui.theme.isMetro
 import com.the412banner.bfe.ui.components.BfeDropdownMenu
 import com.the412banner.bfe.ui.icons.FileTypeIcon
 import com.the412banner.bfe.apk.ApkJobKind
@@ -476,30 +478,40 @@ private fun AppsTopBar(
     onSort: (String) -> Unit,
 ) {
     var sortMenu by remember { mutableStateOf(false) }
-    TopAppBar(
-        title = {
-            Column {
-                Text("Apps")
-                if (subtitle != null) Text(subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-            }
-        },
-        navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, "Back") } },
-        actions = {
-            IconButton(onClick = onSearch) { Icon(Icons.Filled.Search, "Search") }
-            Box {
-                IconButton(onClick = { sortMenu = true }) { Icon(Icons.Filled.Sort, "Sort") }
-                BfeDropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }, modifier = Modifier.outlinedMenuCard()) {
-                    listOf("name" to "Name", "size" to "Size", "installed" to "Install date", "updated" to "Update date").forEach { (key, label) ->
-                        DropdownMenuItem(
-                            text = { Text(if (sortBy == key) "$label  ${if (sortDesc) "↓" else "↑"}" else label) },
-                            onClick = { sortMenu = false; onSort(key) },
-                        )
-                    }
+    val actionsContent: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
+        IconButton(onClick = onSearch) { Icon(Icons.Filled.Search, "Search") }
+        Box {
+            IconButton(onClick = { sortMenu = true }) { Icon(Icons.Filled.Sort, "Sort") }
+            BfeDropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }, modifier = Modifier.outlinedMenuCard()) {
+                listOf("name" to "Name", "size" to "Size", "installed" to "Install date", "updated" to "Update date").forEach { (key, label) ->
+                    DropdownMenuItem(
+                        text = { Text(if (sortBy == key) "$label  ${if (sortDesc) "↓" else "↑"}" else label) },
+                        onClick = { sortMenu = false; onSort(key) },
+                    )
                 }
             }
-        },
-        colors = bfeTopBarColors(TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)),
-    )
+        }
+    }
+    if (isMetro) {
+        MetroPageHeader(
+            title = "Apps",
+            subtitle = subtitle,
+            onBack = onBack,
+            actions = actionsContent,
+        )
+    } else {
+        TopAppBar(
+            title = {
+                Column {
+                    Text("Apps")
+                    if (subtitle != null) Text(subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                }
+            },
+            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, "Back") } },
+            actions = actionsContent,
+            colors = bfeTopBarColors(TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)),
+        )
+    }
 }
 
 @Composable

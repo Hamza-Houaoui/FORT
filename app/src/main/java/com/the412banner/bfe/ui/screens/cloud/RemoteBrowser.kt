@@ -101,6 +101,8 @@ import com.the412banner.bfe.ui.components.BfeDropdownMenu
 import com.the412banner.bfe.ui.icons.BfeIcon
 import com.the412banner.bfe.ui.icons.FileIcons
 import com.the412banner.bfe.ui.icons.FileTypeIcon
+import com.the412banner.bfe.ui.theme.MetroPageHeader
+import com.the412banner.bfe.ui.theme.isMetro
 import com.the412banner.bfe.cloud.CloudServices
 import com.the412banner.bfe.cloud.CloudSetup
 import com.the412banner.bfe.cloud.RemoteThumbs
@@ -365,17 +367,29 @@ internal fun RemoteBrowser(
             containerColor = bfeScreenColor(MaterialTheme.colorScheme.background),
             topBar = {
                 when {
-                    selected.isNotEmpty() -> TopAppBar(
-                        colors = bfeTopBarColors(TopAppBarDefaults.topAppBarColors()),
-                        title = { Text("${selected.size} selected") },
-                        navigationIcon = { IconButton(onClick = { selected = emptySet() }) { Icon(Icons.Filled.Close, "Clear selection") } },
-                        actions = {
-                            val sel = visible.filter { it.path in selected }
+                    selected.isNotEmpty() -> {
+                        val sel = visible.filter { it.path in selected }
+                        val selActions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
                             IconButton(onClick = { downloadTargets = sel }) { Icon(Icons.Filled.Download, "Download") }
                             IconButton(onClick = { deleteTargets = sel }) { Icon(Icons.Filled.Delete, "Delete") }
                             IconButton(onClick = { selected = visible.map { it.path }.toSet() }) { Icon(Icons.Filled.SelectAll, "Select all") }
-                        },
-                    )
+                        }
+                        if (isMetro) {
+                            MetroPageHeader(
+                                title = "${selected.size} selected",
+                                onBack = { selected = emptySet() },
+                                backIcon = Icons.Filled.Close,
+                                actions = selActions,
+                            )
+                        } else {
+                            TopAppBar(
+                                colors = bfeTopBarColors(TopAppBarDefaults.topAppBarColors()),
+                                title = { Text("${selected.size} selected") },
+                                navigationIcon = { IconButton(onClick = { selected = emptySet() }) { Icon(Icons.Filled.Close, "Clear selection") } },
+                                actions = selActions,
+                            )
+                        }
+                    }
                     searching -> {
                         val focus = remember { FocusRequester() }
                         LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
@@ -399,16 +413,8 @@ internal fun RemoteBrowser(
                             navigationIcon = { IconButton(onClick = { searching = false; query = "" }) { Icon(Icons.Filled.ArrowBack, "Close search") } },
                         )
                     }
-                    else -> TopAppBar(
-                        colors = bfeTopBarColors(TopAppBarDefaults.topAppBarColors()),
-                        title = {
-                            Column {
-                                Text(remote.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                            }
-                        },
-                        navigationIcon = { IconButton(onClick = { handleBack() }) { Icon(Icons.Filled.ArrowBack, "Back") } },
-                        actions = {
+                    else -> {
+                        val browserActions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
                             IconButton(onClick = { searching = true }) { Icon(Icons.Filled.Search, "Search") }
                             Box {
                                 IconButton(onClick = { showUpload = true }) { Icon(Icons.Filled.CloudUpload, "Upload") }
@@ -467,8 +473,28 @@ internal fun RemoteBrowser(
                                     }
                                 }
                             }
-                        },
-                    )
+                        }
+                        if (isMetro) {
+                            MetroPageHeader(
+                                title = remote.name,
+                                subtitle = label,
+                                onBack = { handleBack() },
+                                actions = browserActions,
+                            )
+                        } else {
+                            TopAppBar(
+                                colors = bfeTopBarColors(TopAppBarDefaults.topAppBarColors()),
+                                title = {
+                                    Column {
+                                        Text(remote.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                    }
+                                },
+                                navigationIcon = { IconButton(onClick = { handleBack() }) { Icon(Icons.Filled.ArrowBack, "Back") } },
+                                actions = browserActions,
+                            )
+                        }
+                    }
                 }
             },
             bottomBar = { CloudTransferPill(onClick = onTransfers) },
@@ -554,19 +580,24 @@ internal fun RemoteBrowser(
             BackHandler { pick = null }
             BfePage {
                 Column(Modifier.fillMaxSize()) {
-                    TopAppBar(
-                        colors = bfeTopBarColors(TopAppBarDefaults.topAppBarColors()),
-                        title = {
-                            Text(
-                                when (pk) {
-                                    LocalPick.UploadFile -> "Choose a file to upload"
-                                    LocalPick.UploadFolder -> "Choose a folder to upload"
-                                    is LocalPick.DownloadDir -> "Choose where to download"
-                                },
-                            )
-                        },
-                        navigationIcon = { IconButton(onClick = { pick = null }) { Icon(Icons.Filled.Close, "Cancel") } },
-                    )
+                    val pickTitle = when (pk) {
+                        LocalPick.UploadFile -> "Choose a file to upload"
+                        LocalPick.UploadFolder -> "Choose a folder to upload"
+                        is LocalPick.DownloadDir -> "Choose where to download"
+                    }
+                    if (isMetro) {
+                        MetroPageHeader(
+                            title = pickTitle,
+                            onBack = { pick = null },
+                            backIcon = Icons.Filled.Close,
+                        )
+                    } else {
+                        TopAppBar(
+                            colors = bfeTopBarColors(TopAppBarDefaults.topAppBarColors()),
+                            title = { Text(pickTitle) },
+                            navigationIcon = { IconButton(onClick = { pick = null }) { Icon(Icons.Filled.Close, "Cancel") } },
+                        )
+                    }
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         FileManagerScreen(
                             pickMode = true,

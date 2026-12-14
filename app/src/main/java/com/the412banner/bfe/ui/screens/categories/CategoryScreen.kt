@@ -112,7 +112,10 @@ import androidx.lifecycle.LifecycleEventObserver
 import coil.compose.AsyncImage
 import com.the412banner.bfe.ui.components.BfeDropdownMenu
 import com.the412banner.bfe.ui.icons.BfeIcon
+import com.the412banner.bfe.ui.icons.FileTypeIcon
 import com.the412banner.bfe.ui.icons.fileIconRes
+import com.the412banner.bfe.ui.theme.MetroPageHeader
+import com.the412banner.bfe.ui.theme.isMetro
 import com.the412banner.bfe.UnpackArchiveActivity
 import com.the412banner.bfe.core.FileUtils
 import com.the412banner.bfe.core.StringUtils
@@ -631,79 +634,90 @@ private fun CategoryTopBar(
 ) {
     var sortMenu by remember { mutableStateOf(false) }
     var filterMenu by remember { mutableStateOf(false) }
-    TopAppBar(
-        title = {
-            Column {
-                Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (subtitle != null) Text(subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-            }
-        },
-        navigationIcon = {
-            IconButton(onClick = onBack) {
-                Icon(if (selectionMode) Icons.Filled.Close else Icons.Filled.ArrowBack, if (selectionMode) "End selection" else "Back")
-            }
-        },
-        actions = {
-            if (selectionMode) {
-                IconButton(onClick = onSelectAll) { Icon(Icons.Filled.SelectAll, "Select all") }
-            } else {
-                IconButton(onClick = onSearch) { Icon(Icons.Filled.Search, "Search") }
-                if (filterTypes.isNotEmpty()) {
-                    Box {
-                        IconButton(onClick = { filterMenu = true }) {
-                            Icon(
-                                Icons.Filled.FilterList,
-                                contentDescription = "Filter by type",
-                                tint = if (selectedExt != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
-                        BfeDropdownMenu(
-                            expanded = filterMenu,
-                            onDismissRequest = { filterMenu = false },
-                            modifier = Modifier.outlinedMenuCard(),
-                        ) {
+    val actionsContent: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
+        if (selectionMode) {
+            IconButton(onClick = onSelectAll) { Icon(Icons.Filled.SelectAll, "Select all") }
+        } else {
+            IconButton(onClick = onSearch) { Icon(Icons.Filled.Search, "Search") }
+            if (filterTypes.isNotEmpty()) {
+                Box {
+                    IconButton(onClick = { filterMenu = true }) {
+                        Icon(
+                            Icons.Filled.FilterList,
+                            contentDescription = "Filter by type",
+                            tint = if (selectedExt != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                    BfeDropdownMenu(
+                        expanded = filterMenu,
+                        onDismissRequest = { filterMenu = false },
+                        modifier = Modifier.outlinedMenuCard(),
+                    ) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = if (selectedExt == null) "All ($totalCount)  ✓" else "All ($totalCount)",
+                                    fontWeight = if (selectedExt == null) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (selectedExt == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                )
+                            },
+                            onClick = { filterMenu = false; onSelectExt(null) },
+                        )
+                        filterTypes.forEach { (ext, count) ->
+                            val active = selectedExt == ext
                             DropdownMenuItem(
                                 text = {
                                     Text(
-                                        text = if (selectedExt == null) "All ($totalCount)  ✓" else "All ($totalCount)",
-                                        fontWeight = if (selectedExt == null) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = if (selectedExt == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                        text = if (active) "${ext.uppercase()} ($count)  ✓" else "${ext.uppercase()} ($count)",
+                                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                                     )
                                 },
-                                onClick = { filterMenu = false; onSelectExt(null) },
-                            )
-                            filterTypes.forEach { (ext, count) ->
-                                val active = selectedExt == ext
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            text = if (active) "${ext.uppercase()} ($count)  ✓" else "${ext.uppercase()} ($count)",
-                                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                                            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                        )
-                                    },
-                                    onClick = { filterMenu = false; onSelectExt(if (active) null else ext) },
-                                )
-                            }
-                        }
-                    }
-                }
-                IconButton(onClick = onToggleView) { Icon(if (grid) Icons.Filled.ViewList else Icons.Filled.GridView, if (grid) "List view" else "Grid view") }
-                Box {
-                    IconButton(onClick = { sortMenu = true }) { Icon(Icons.Filled.Sort, "Sort") }
-                    BfeDropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }, modifier = Modifier.outlinedMenuCard()) {
-                        listOf("name" to "Name", "date" to dateLabel, "size" to "Size").forEach { (key, label) ->
-                            DropdownMenuItem(
-                                text = { Text(if (sortBy == key) "$label  ${if (sortDesc) "↓" else "↑"}" else label) },
-                                onClick = { sortMenu = false; onSort(key) },
+                                onClick = { filterMenu = false; onSelectExt(if (active) null else ext) },
                             )
                         }
                     }
                 }
             }
-        },
-        colors = bfeTopBarColors(TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)),
-    )
+            IconButton(onClick = onToggleView) { Icon(if (grid) Icons.Filled.ViewList else Icons.Filled.GridView, if (grid) "List view" else "Grid view") }
+            Box {
+                IconButton(onClick = { sortMenu = true }) { Icon(Icons.Filled.Sort, "Sort") }
+                BfeDropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }, modifier = Modifier.outlinedMenuCard()) {
+                    listOf("name" to "Name", "date" to dateLabel, "size" to "Size").forEach { (key, label) ->
+                        DropdownMenuItem(
+                            text = { Text(if (sortBy == key) "$label  ${if (sortDesc) "↓" else "↑"}" else label) },
+                            onClick = { sortMenu = false; onSort(key) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+    if (isMetro) {
+        MetroPageHeader(
+            title = title,
+            subtitle = subtitle,
+            onBack = onBack,
+            backIcon = if (selectionMode) Icons.Filled.Close else Icons.Filled.ArrowBack,
+            actions = actionsContent,
+        )
+    } else {
+        TopAppBar(
+            title = {
+                Column {
+                    Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (subtitle != null) Text(subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                }
+            },
+            navigationIcon = {
+                IconButton(onClick = onBack) {
+                    Icon(if (selectionMode) Icons.Filled.Close else Icons.Filled.ArrowBack, if (selectionMode) "End selection" else "Back")
+                }
+            },
+            actions = actionsContent,
+            colors = bfeTopBarColors(TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)),
+        )
+    }
 }
 
 /**
@@ -732,11 +746,13 @@ private fun MediaThumb(item: MediaItem, size: Dp, modifier: Modifier = Modifier)
             val b = bmp
             if (b != null) Image(bitmap = b, contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier)
             else Box(modifier, contentAlignment = Alignment.Center) {
-                BfeIcon(iconRes, size = iconSize)
+                if (isMetro) FileTypeIcon(item.name, isDir = false, size = iconSize, mime = item.mime)
+                else BfeIcon(iconRes, size = iconSize)
             }
         }
         MediaKind.OTHER -> Box(modifier, contentAlignment = Alignment.Center) {
-            BfeIcon(iconRes, size = iconSize)
+            if (isMetro) FileTypeIcon(item.name, isDir = false, size = iconSize, mime = item.mime)
+            else BfeIcon(iconRes, size = iconSize)
         }
     }
 }

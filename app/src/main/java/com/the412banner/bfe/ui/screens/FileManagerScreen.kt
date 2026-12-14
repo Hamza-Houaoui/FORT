@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -856,22 +857,35 @@ fun FileManagerScreen(
         Column(modifier = Modifier.weight(1f).fillMaxSize()) {
             // ── ONE shared toolbar, full width, bound to the active pane ──
             // (Aurora: a quiet header here; Metro: clean WP header + bottom MetroCommandBar.)
-            if (aurora) AuroraFmHeader(active = active, pickMode = pickMode, onOpenServer = onOpenServer)
-            else SharedToolbar(
-                active = active,
-                drives = drives,
-                pinned = pinned,
-                prefs = prefs,
-                dualPane = effectiveDual,
-                onToggleDualPane = toggleDual,
-                pickMode = pickMode,
-                onOpenPinned = { openPinned(it) },
-                onAddAppStorage = { showAddStorage = true },
-                onUnpin = { p -> PinnedStorage.remove(context, p); pinnedTick++ },
-                onOpenSettings = onOpenSettings,
-                onHome = onHome,
-                selection = selectionUi,
-            )
+            when {
+                aurora -> AuroraFmHeader(active = active, pickMode = pickMode, onOpenServer = onOpenServer)
+                metro -> MetroFmHeader(
+                    active = active,
+                    drives = drives,
+                    pinned = pinned,
+                    prefs = prefs,
+                    dualPane = effectiveDual,
+                    onOpenPinned = { openPinned(it) },
+                    onAddAppStorage = { showAddStorage = true },
+                    onUnpin = { p -> PinnedStorage.remove(context, p); pinnedTick++ },
+                    selection = selectionUi,
+                )
+                else -> SharedToolbar(
+                    active = active,
+                    drives = drives,
+                    pinned = pinned,
+                    prefs = prefs,
+                    dualPane = effectiveDual,
+                    onToggleDualPane = toggleDual,
+                    pickMode = pickMode,
+                    onOpenPinned = { openPinned(it) },
+                    onAddAppStorage = { showAddStorage = true },
+                    onUnpin = { p -> PinnedStorage.remove(context, p); pinnedTick++ },
+                    onOpenSettings = onOpenSettings,
+                    onHome = onHome,
+                    selection = selectionUi,
+                )
+            }
 
             if (!effectiveDual) {
                 BrowserPane(
@@ -1158,6 +1172,134 @@ internal fun AddAppStorageDialog(
  *  - below [NARROW_TOOLBAR_DP] the two text pills collapse to icons (drive icon + caret, and an
  *    icon-only New Folder), each still a 48dp target with a content description.
  */
+/**
+ * Authentic Windows Phone header for Main Storage / File Manager when [isMetro] is active:
+ * pure OLED #000000 / #FFFFFF ground, tappable uppercase drive kicker (`MAIN STORAGE ▾`),
+ * giant 34.sp Selawik Light lowercase folder title, and subtle path line.
+ * Navigation / New / Search / Sort / Split / More live in the bottom [MetroCommandBar].
+ */
+@Composable
+private fun MetroFmHeader(
+    active: PaneState,
+    drives: List<StorageRoot>,
+    pinned: List<PinnedLocation>,
+    prefs: android.content.SharedPreferences,
+    dualPane: Boolean,
+    onOpenPinned: (PinnedLocation) -> Unit,
+    onAddAppStorage: () -> Unit,
+    onUnpin: (PinnedLocation) -> Unit,
+    selection: PaneSelectionUi? = null,
+) {
+    val cs = MaterialTheme.colorScheme
+    var showDriveMenu by remember { mutableStateOf(false) }
+    val driveLabel = if (active.isAlt && !active.isArchive) active.altLabel else describeLocation(File(active.path)).driveLabel
+    val folderName = when {
+        active.isAlt -> active.currentLoc.name
+        active.path == active.rootPath -> ""
+        else -> File(active.path).name.ifBlank { active.path }
+    }
+    val titleText = when {
+        selection != null -> "${selection.count} selected"
+        active.showFavorites -> "favorites"
+        else -> (folderName.ifBlank { driveLabel }).lowercase()
+    }
+    val subPath: String? = when {
+        selection != null || active.showFavorites || active.isAlt -> null
+        active.path == active.rootPath -> null
+        else -> active.path.removePrefix(active.rootPath).trimStart('/')
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(cs.background)
+            .statusBarsPadding()
+            .padding(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "${driveLabel.uppercase()} ▾",
+                    fontFamily = MetroFont,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.sp,
+                    letterSpacing = 1.6.sp,
+                    color = cs.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .clickable { showDriveMenu = true }
+                        .padding(vertical = 4.dp),
+                )
+                BfeDropdownMenu(
+                    expanded = showDriveMenu,
+                    onDismissRequest = { showDriveMenu = false },
+                    modifier = Modifier.outlinedMenuCard(),
+                ) {
+                    FmDriveMenuItems(active, drives, pinned, onOpenPinned, onAddAppStorage, onUnpin, onDone = { showDriveMenu = false })
+                }
+            }
+            if (selection != null) {
+                SelectionMenuButton(selection)
+            } else {
+                IconButton(
+                    onClick = { active.showFavorites = !active.showFavorites },
+                    modifier = Modifier.size(36.dp),
+                ) {
+                    Icon(
+                        imageVector = if (active.showFavorites) Icons.Filled.Star else Icons.Filled.StarBorder,
+                        contentDescription = if (active.showFavorites) "Hide favorites" else "Show favorites",
+                        tint = if (active.showFavorites) cs.primary else cs.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                IconButton(
+                    onClick = {
+                        active.viewMode = active.viewMode.nextIn(dualPane)
+                        prefs.edit().putString("fmViewMode", active.viewMode.name.lowercase()).apply()
+                    },
+                    modifier = Modifier.size(36.dp),
+                ) {
+                    Icon(
+                        imageVector = when (active.viewMode.shownIn(dualPane)) {
+                            FmViewMode.GRID -> Icons.Filled.GridView
+                            FmViewMode.LIST -> Icons.Filled.ViewList
+                            FmViewMode.COMPACT -> Icons.Filled.DensitySmall
+                        },
+                        contentDescription = "View mode",
+                        tint = cs.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        }
+        Text(
+            text = titleText,
+            fontFamily = MetroFont,
+            fontWeight = FontWeight.Light,
+            fontSize = 34.sp,
+            lineHeight = 38.sp,
+            color = if (selection != null) cs.primary else cs.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (!subPath.isNullOrBlank()) {
+            Text(
+                text = subPath,
+                fontFamily = MetroFont,
+                fontSize = 12.sp,
+                color = cs.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+    }
+}
+
 private val NARROW_TOOLBAR_DP = 400.dp
 
 @OptIn(ExperimentalLayoutApi::class)

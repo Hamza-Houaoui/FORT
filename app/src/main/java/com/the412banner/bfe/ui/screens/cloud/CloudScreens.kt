@@ -83,6 +83,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.the412banner.bfe.ui.components.BfeDropdownMenu
 import com.the412banner.bfe.ui.icons.BfeIcon
+import com.the412banner.bfe.ui.theme.MetroPageHeader
+import com.the412banner.bfe.ui.theme.isMetro
 import com.the412banner.bfe.cloud.CloudSection
 import com.the412banner.bfe.cloud.CloudServices
 import com.the412banner.bfe.cloud.CloudSetup
@@ -250,11 +252,15 @@ private fun InstallGate(section: CloudSection, state: RcloneManager.State, onBac
     Scaffold(
         containerColor = bfeScreenColor(MaterialTheme.colorScheme.background),
         topBar = {
-            TopAppBar(
-                colors = bfeTopBarColors(TopAppBarDefaults.topAppBarColors()),
-                title = { Text(sectionTitle(section)) },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, "Back") } },
-            )
+            if (isMetro) {
+                MetroPageHeader(title = sectionTitle(section), onBack = onBack)
+            } else {
+                TopAppBar(
+                    colors = bfeTopBarColors(TopAppBarDefaults.topAppBarColors()),
+                    title = { Text(sectionTitle(section)) },
+                    navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, "Back") } },
+                )
+            }
         },
     ) { pad ->
         Column(
@@ -388,30 +394,35 @@ private fun AccountsPage(
     Scaffold(
         containerColor = bfeScreenColor(MaterialTheme.colorScheme.background),
         topBar = {
-            TopAppBar(
-                colors = bfeTopBarColors(TopAppBarDefaults.topAppBarColors()),
-                title = { Text(sectionTitle(section)) },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, "Back") } },
-                actions = {
-                    TransfersButton(onTransfers)
-                    IconButton(onClick = { tick++ }) { Icon(Icons.Filled.Refresh, "Refresh") }
-                    Box {
-                        IconButton(onClick = { showMenu = true }) { Icon(Icons.Filled.MoreVert, "More") }
-                        BfeDropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }, modifier = Modifier.outlinedMenuCard()) {
-                            DropdownMenuItem(
-                                text = { Text("About rclone") },
-                                leadingIcon = { Icon(Icons.Filled.Info, null) },
-                                onClick = { showMenu = false; showAbout = true },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Remove the rclone engine") },
-                                leadingIcon = { Icon(Icons.Filled.CloudOff, null) },
-                                onClick = { showMenu = false; confirmUninstall = true },
-                            )
-                        }
+            val actionsContent: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
+                TransfersButton(onTransfers)
+                IconButton(onClick = { tick++ }) { Icon(Icons.Filled.Refresh, "Refresh") }
+                Box {
+                    IconButton(onClick = { showMenu = true }) { Icon(Icons.Filled.MoreVert, "More") }
+                    BfeDropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }, modifier = Modifier.outlinedMenuCard()) {
+                        DropdownMenuItem(
+                            text = { Text("About rclone") },
+                            leadingIcon = { Icon(Icons.Filled.Info, null) },
+                            onClick = { showMenu = false; showAbout = true },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Remove the rclone engine") },
+                            leadingIcon = { Icon(Icons.Filled.CloudOff, null) },
+                            onClick = { showMenu = false; confirmUninstall = true },
+                        )
                     }
-                },
-            )
+                }
+            }
+            if (isMetro) {
+                MetroPageHeader(title = sectionTitle(section), onBack = onBack, actions = actionsContent)
+            } else {
+                TopAppBar(
+                    colors = bfeTopBarColors(TopAppBarDefaults.topAppBarColors()),
+                    title = { Text(sectionTitle(section)) },
+                    navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, "Back") } },
+                    actions = actionsContent,
+                )
+            }
         },
         floatingActionButton = {
             ExtendedFloatingActionButton(
