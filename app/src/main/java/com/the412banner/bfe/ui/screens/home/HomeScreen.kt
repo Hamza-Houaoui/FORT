@@ -111,6 +111,7 @@ import com.the412banner.bfe.ui.screens.describeLocation
 import com.the412banner.bfe.ui.screens.outlinedMenuCard
 import com.the412banner.bfe.update.UpdateManager
 import com.the412banner.bfe.ui.theme.isAurora
+import com.the412banner.bfe.ui.theme.isMetro
 import com.the412banner.bfe.util.AppSnackbar
 import com.the412banner.bfe.util.FavoritesStore
 import kotlinx.coroutines.Dispatchers
@@ -252,13 +253,27 @@ fun HomeScreen(
     // Other apps' storage pinned to Home (tiles + the ＋ tile), shared by both looks.
     val appStorage = rememberHomeAppStorage(refreshKey = resumeTick, onOpen = onOpenFolder)
 
-    // Aurora Glass lays the same tiles and favourites out on glass (HomeAurora.kt); Classic below.
+    // Aurora Glass lays the same tiles and favourites out on glass (HomeAurora.kt); Metro uses a
+    // Windows Phone Pivot Hub (HomeMetro.kt); Classic below.
     if (isAurora) {
         AuroraHome(
             tiles = tiles,
             appStorage = appStorage,
             favorites = favorites,
             stats = stats,
+            onOpenFolder = onOpenFolder,
+            onOpenFiles = onOpenFiles,
+            onOpenServer = onOpenServer,
+            onOpenSettings = onOpenSettings,
+            onRefresh = { HomeStatsStore.refresh(context, force = true) },
+        )
+        return
+    }
+    if (isMetro) {
+        MetroHome(
+            tiles = tiles,
+            appStorage = appStorage,
+            favorites = favorites,
             onOpenFolder = onOpenFolder,
             onOpenFiles = onOpenFiles,
             onOpenServer = onOpenServer,

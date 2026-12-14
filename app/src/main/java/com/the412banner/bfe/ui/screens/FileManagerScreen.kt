@@ -203,7 +203,11 @@ import com.the412banner.bfe.util.DateText
 import com.the412banner.bfe.util.FavoritesStore
 import com.the412banner.bfe.ui.screens.home.FmLocationRequest
 import com.the412banner.bfe.ui.screens.home.HomePrefs
+import com.the412banner.bfe.ui.theme.MetroCommandBar
+import com.the412banner.bfe.ui.theme.MetroCommandItem
+import com.the412banner.bfe.ui.theme.MetroFont
 import com.the412banner.bfe.ui.theme.isAurora
+import com.the412banner.bfe.ui.theme.isMetro
 import com.the412banner.bfe.ui.theme.LocalHazeState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.CompositionLocalProvider
@@ -848,9 +852,10 @@ fun FileManagerScreen(
         }
         // Aurora's landscape pill rail floats at the left; leave it room.
         if (aurora && landscape) Spacer(Modifier.width(76.dp))
+        val metro = isMetro
         Column(modifier = Modifier.weight(1f).fillMaxSize()) {
             // ── ONE shared toolbar, full width, bound to the active pane ──
-            // (Aurora: a quiet header here; the controls float in the pill / rail below.)
+            // (Aurora: a quiet header here; Metro: clean WP header + bottom MetroCommandBar.)
             if (aurora) AuroraFmHeader(active = active, pickMode = pickMode, onOpenServer = onOpenServer)
             else SharedToolbar(
                 active = active,
@@ -908,6 +913,96 @@ fun FileManagerScreen(
                         PaneColumn(1, rightPane, leftPane, Modifier.weight(1f - splitFraction).fillMaxHeight())
                     }
                 }
+            }
+
+            if (metro) {
+                val browsing = !active.showFavorites
+                val canNew = browsing && !pickMode && !active.isArchive
+                var metroNewMenu by remember { mutableStateOf(false) }
+                var metroSortMenu by remember { mutableStateOf(false) }
+                var metroMoreMenu by remember { mutableStateOf(false) }
+                val cmdItems = buildList {
+                    add(
+                        MetroCommandItem(
+                            icon = Icons.Filled.ArrowBack,
+                            label = "back",
+                            enabled = active.canGoUp,
+                            onClick = {
+                                if (active.isAlt) active.altUp()
+                                else {
+                                    val parent = File(active.path).parentFile
+                                    if (active.canGoUp && parent != null && parent.exists()) active.onOpenDir(parent)
+                                }
+                            },
+                        ),
+                    )
+                    if (onHome != null) {
+                        add(MetroCommandItem(Icons.Filled.Home, "home", onClick = onHome))
+                    }
+                    add(
+                        MetroCommandItem(
+                            icon = Icons.Filled.Search,
+                            label = "search",
+                            enabled = browsing,
+                            selected = active.showSearch,
+                            onClick = {
+                                active.showSearch = !active.showSearch
+                                if (!active.showSearch) active.searchQuery = ""
+                            },
+                        ),
+                    )
+                    if (!pickMode) {
+                        add(
+                            MetroCommandItem(
+                                icon = Icons.Filled.Add,
+                                label = "new",
+                                enabled = canNew,
+                                onClick = { metroNewMenu = true },
+                                menu = {
+                                    BfeDropdownMenu(expanded = metroNewMenu, onDismissRequest = { metroNewMenu = false }) {
+                                        FmNewMenuItems(active, onDone = { metroNewMenu = false })
+                                    }
+                                },
+                            ),
+                        )
+                    }
+                    add(
+                        MetroCommandItem(
+                            icon = Icons.Filled.Sort,
+                            label = "sort",
+                            enabled = browsing,
+                            onClick = { metroSortMenu = true },
+                            menu = {
+                                BfeDropdownMenu(expanded = metroSortMenu, onDismissRequest = { metroSortMenu = false }) {
+                                    FmSortMenuItems(active, prefs, onDone = { metroSortMenu = false })
+                                }
+                            },
+                        ),
+                    )
+                    if (!pickMode) {
+                        add(
+                            MetroCommandItem(
+                                icon = Icons.Filled.ViewColumn,
+                                label = if (effectiveDual) "single" else "dual",
+                                selected = effectiveDual,
+                                onClick = toggleDual,
+                            ),
+                        )
+                        add(
+                            MetroCommandItem(
+                                icon = Icons.Filled.MoreVert,
+                                label = "more",
+                                onClick = { metroMoreMenu = true },
+                                menu = {
+                                    BfeDropdownMenu(expanded = metroMoreMenu, onDismissRequest = { metroMoreMenu = false }) {
+                                        FmToolsMenuItems(active, browsing, onOpenSettings, onDone = { metroMoreMenu = false })
+                                    }
+                                },
+                            ),
+                        )
+                    }
+                }
+                MetroCommandBar(items = cmdItems)
             }
         }
     }

@@ -94,6 +94,7 @@ import com.the412banner.bfe.ui.theme.glass
 import com.the412banner.bfe.ui.theme.isAurora
 import com.the412banner.bfe.ui.components.SectionLabel
 import com.the412banner.bfe.ui.theme.LookTransition
+import com.the412banner.bfe.ui.theme.MetroAccentPicker
 import com.the412banner.bfe.ui.theme.ThemeSettings
 import com.the412banner.bfe.ui.theme.UiStyle
 import com.the412banner.bfe.update.UpdateManager
@@ -247,10 +248,11 @@ private fun MainSettings(
         SettingsDivider()
         // ── Appearance ──
         SectionHeader("Appearance")
-        // Look: Aurora Glass or the original Classic UI. Switching crossfades from the current screen.
+        // Look: Windows Phone (Metro), Aurora Glass, or Classic.
         val view = LocalView.current
         val aurora = ThemeSettings.style == UiStyle.AURORA
-        // In Aurora every appearance change crossfades; Classic keeps its instant theme switches.
+        val metro = ThemeSettings.style == UiStyle.METRO
+        // In Aurora every appearance change crossfades; Metro and Classic switch instantly.
         fun change(block: () -> Unit) = if (aurora) LookTransition.run(view, block) else block()
         Column(modifier = Modifier.settingsBlock()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -259,7 +261,11 @@ private fun MainSettings(
                 Column {
                     Text("Look", style = MaterialTheme.typography.bodyLarge)
                     Text(
-                        if (aurora) "Frosted glass over a soft, living backdrop." else "BFE's original look.",
+                        when (ThemeSettings.style) {
+                            UiStyle.METRO -> "Windows Phone Metro: flat tiles, Selawik font, OLED black & 21 accents."
+                            UiStyle.AURORA -> "Frosted glass over a soft, living backdrop."
+                            UiStyle.CLASSIC -> "Classic Material look with custom accent palettes."
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -273,7 +279,7 @@ private fun MainSettings(
                         selected = ThemeSettings.style == l,
                         onClick = { if (ThemeSettings.style != l) LookTransition.run(view) { ThemeSettings.setStyle(context, l) } },
                         shape = SegmentedButtonDefaults.itemShape(i, looks.size),
-                    ) { Text(l.label) }
+                    ) { Text(l.label, maxLines = 1) }
                 }
             }
         }
@@ -282,34 +288,56 @@ private fun MainSettings(
             ThemeSettings.Mode.LIGHT -> false
             ThemeSettings.Mode.DARK -> true
         }
-        Column(modifier = Modifier.settingsBlock()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Palette, null, tint = MaterialTheme.colorScheme.primary)
-                Spacer(Modifier.width(16.dp))
-                Column {
-                    Text("Palette", style = MaterialTheme.typography.bodyLarge)
-                    if (!aurora) {
+        if (metro) {
+            Column(modifier = Modifier.settingsBlock()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Palette, null, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(16.dp))
+                    Column {
+                        Text("Accent colour", style = MaterialTheme.typography.bodyLarge)
                         Text(
-                            "Colors buttons, outlines, and icons in Classic mode.",
+                            "21 Windows Phone 8.1 accent colours (${ThemeSettings.metroAccent.label}).",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
+                Spacer(Modifier.height(10.dp))
+                MetroAccentPicker(
+                    selected = ThemeSettings.metroAccent,
+                    onPick = { a -> if (a != ThemeSettings.metroAccent) ThemeSettings.setMetroAccent(context, a) },
+                )
             }
-            Spacer(Modifier.height(8.dp))
-            PalettePicker(
-                selected = ThemeSettings.palette,
-                dark = paletteDark,
-                onPick = { p ->
-                    if (p != ThemeSettings.palette || ThemeSettings.dynamicColor) {
-                        change {
-                            if (ThemeSettings.dynamicColor) ThemeSettings.setDynamic(context, false)
-                            ThemeSettings.setPalette(context, p)
+        } else {
+            Column(modifier = Modifier.settingsBlock()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Palette, null, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(16.dp))
+                    Column {
+                        Text("Palette", style = MaterialTheme.typography.bodyLarge)
+                        if (!aurora) {
+                            Text(
+                                "Colors buttons, outlines, and icons in Classic mode.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
-                },
-            )
+                }
+                Spacer(Modifier.height(8.dp))
+                PalettePicker(
+                    selected = ThemeSettings.palette,
+                    dark = paletteDark,
+                    onPick = { p ->
+                        if (p != ThemeSettings.palette || ThemeSettings.dynamicColor) {
+                            change {
+                                if (ThemeSettings.dynamicColor) ThemeSettings.setDynamic(context, false)
+                                ThemeSettings.setPalette(context, p)
+                            }
+                        }
+                    },
+                )
+            }
         }
         Column(modifier = Modifier.settingsBlock()) {
             Row(verticalAlignment = Alignment.CenterVertically) {

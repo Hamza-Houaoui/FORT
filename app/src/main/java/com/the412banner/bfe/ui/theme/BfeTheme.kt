@@ -125,16 +125,20 @@ object ThemeSettings {
     private const val PREF_DYNAMIC = "theme_dynamic_color"
     private const val PREF_STYLE = "ui_look"
     private const val PREF_PALETTE = "theme_palette"
+    private const val PREF_METRO_ACCENT = "metro_accent"
 
     var mode by mutableStateOf(Mode.SYSTEM)
         private set
     var dynamicColor by mutableStateOf(false)
         private set
-    /** The look. Aurora Glass unless the user picked Classic. */
-    var style by mutableStateOf(UiStyle.AURORA)
+    /** The look. Windows Phone (Metro) by default; user can switch to Aurora Glass or Classic. */
+    var style by mutableStateOf(UiStyle.METRO)
         private set
-    /** Aurora's colour palette (Classic keeps its own colours). */
+    /** Aurora / Classic colour palette. */
     var palette by mutableStateOf(BfePalette.NEUTRAL)
+        private set
+    /** Authentic Windows Phone 8.1 accent colour used in [UiStyle.METRO]. */
+    var metroAccent by mutableStateOf(MetroAccent.DEFAULT)
         private set
     private var loaded = false
 
@@ -145,8 +149,9 @@ object ThemeSettings {
         val p = PreferenceManager.getDefaultSharedPreferences(ctx)
         mode = runCatching { Mode.valueOf(p.getString(PREF_MODE, Mode.SYSTEM.name)!!) }.getOrDefault(Mode.SYSTEM)
         dynamicColor = p.getBoolean(PREF_DYNAMIC, false)
-        style = runCatching { UiStyle.valueOf(p.getString(PREF_STYLE, UiStyle.AURORA.name)!!) }.getOrDefault(UiStyle.AURORA)
+        style = runCatching { UiStyle.valueOf(p.getString(PREF_STYLE, UiStyle.METRO.name)!!) }.getOrDefault(UiStyle.METRO)
         palette = runCatching { BfePalette.valueOf(p.getString(PREF_PALETTE, BfePalette.NEUTRAL.name)!!) }.getOrDefault(BfePalette.NEUTRAL)
+        metroAccent = runCatching { MetroAccent.valueOf(p.getString(PREF_METRO_ACCENT, MetroAccent.DEFAULT.name)!!) }.getOrDefault(MetroAccent.DEFAULT)
         loaded = true
     }
 
@@ -169,17 +174,26 @@ object ThemeSettings {
         palette = p
         PreferenceManager.getDefaultSharedPreferences(ctx).edit().putString(PREF_PALETTE, p.name).apply()
     }
+
+    fun setMetroAccent(ctx: Context, a: MetroAccent) {
+        metroAccent = a
+        PreferenceManager.getDefaultSharedPreferences(ctx).edit().putString(PREF_METRO_ACCENT, a.name).apply()
+    }
 }
 
-/** The two looks. Classic is BFE's original UI, kept exactly; Aurora Glass is the redesign. */
-enum class UiStyle(val label: String) { AURORA("Aurora Glass"), CLASSIC("Classic") }
+/** The three looks: Windows Phone (Metro), Aurora Glass, and Classic. */
+enum class UiStyle(val label: String) { METRO("Win Phone"), AURORA("Aurora"), CLASSIC("Classic") }
 
 /** Which look the current screen is drawn in. Look-specific chrome branches on this. */
-val LocalUiStyle = staticCompositionLocalOf { UiStyle.CLASSIC }
+val LocalUiStyle = staticCompositionLocalOf { UiStyle.METRO }
 
 /** True while the Aurora Glass look is active. */
 val isAurora: Boolean
     @Composable @ReadOnlyComposable get() = LocalUiStyle.current == UiStyle.AURORA
+
+/** True while the Windows Phone (Metro) look is active. */
+val isMetro: Boolean
+    @Composable @ReadOnlyComposable get() = LocalUiStyle.current == UiStyle.METRO
 
 /**
  * Wraps a screen in BFE's theme. [style] overrides the persisted look (previews). [edgeToEdge] is set
@@ -212,14 +226,14 @@ fun BfeTheme(style: UiStyle? = null, edgeToEdge: Boolean = false, forceDark: Boo
     val aurora = if (look == UiStyle.AURORA) rememberAuroraLook(dark) else null
 
     val scheme = aurora?.scheme ?: when {
+        look == UiStyle.METRO -> metroColorScheme(dark, ThemeSettings.metroAccent)
         ThemeSettings.dynamicColor && ThemeSettings.dynamicSupported ->
             if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         else -> classicColorScheme(dark, ThemeSettings.palette)
     }
 
-    // System bars follow the app. Classic: the status bar takes the toolbar colour, the navigation bar
-    // the page background. Aurora: transparent over the backdrop (edge-to-edge main window), or the
-    // backdrop's ground colour elsewhere. Icons flip light/dark with the theme in both.
+    // System bars follow the app. Metro: pure #000000/#FFFFFF ground. Classic: status bar takes the
+    // toolbar colour, nav bar the page background. Aurora: transparent edge-to-edge over backdrop.
     if (!view.isInEditMode) {
         SideEffect {
             val window = (view.context as? Activity)?.window ?: return@SideEffect
@@ -233,8 +247,8 @@ fun BfeTheme(style: UiStyle? = null, edgeToEdge: Boolean = false, forceDark: Boo
                     window.setSoftInputMode(originalSoftInput)
                     windowMode.edgeToEdge = false
                 }
-                window.statusBarColor = scheme.surfaceContainer.toArgb()
-                window.navigationBarColor = scheme.background.toArgb()
+                window.statusBarColor = if (look == UiStyle.METRO) scheme.background.toArgb() else scheme.surfaceContainer.toArgb()
+                window.navigationBarColor = if (look == UiStyle.METRO) scheme.surfaceContainerHigh.toArgb() else scheme.background.toArgb()
             }
             WindowCompat.getInsetsController(window, view).apply {
                 isAppearanceLightStatusBars = !dark
@@ -251,7 +265,12 @@ fun BfeTheme(style: UiStyle? = null, edgeToEdge: Boolean = false, forceDark: Boo
     ) {
         MaterialTheme(
             colorScheme = scheme,
-            shapes = aurora?.shapes ?: MaterialTheme.shapes,
+            shapes = when (look) {
+                UiStyle.AURORA -> aurora?.shapes ?: MaterialTheme.shapes
+                UiStyle.METRO -> MetroShapes
+                UiStyle.CLASSIC -> MaterialTheme.shapes
+            },
+            typography = if (look == UiStyle.METRO) MetroTypography else MaterialTheme.typography,
             content = content,
         )
     }
