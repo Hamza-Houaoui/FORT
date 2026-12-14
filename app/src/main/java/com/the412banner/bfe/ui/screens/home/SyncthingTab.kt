@@ -80,6 +80,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.the412banner.bfe.R
+import com.the412banner.bfe.syncthing.StIndicator
+import com.the412banner.bfe.syncthing.indicator
+import androidx.compose.ui.res.painterResource
+import androidx.compose.material.icons.filled.Language
 import com.the412banner.bfe.core.StringUtils
 import com.the412banner.bfe.syncthing.StDevice
 import com.the412banner.bfe.syncthing.StFolder
@@ -168,6 +173,20 @@ internal fun SyncthingTab(
                     verticalAlignment = Alignment.Bottom,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
+                    val ind = snap.indicator()
+                    Icon(
+                        painter = painterResource(R.drawable.ic_syncthing),
+                        contentDescription = "Syncthing status",
+                        tint = if (ind == StIndicator.IDLE) cs.onBackground else Color(ind.argb),
+                        modifier = Modifier.size(34.dp).padding(bottom = 2.dp),
+                    )
+                    if (ind == StIndicator.TRANSFER) {
+                        Column(Modifier.padding(start = 2.dp, bottom = 2.dp)) {
+                            if (snap.totalOutBps > 2048) Text("↑", fontSize = 14.sp, lineHeight = 14.sp, color = Color(ind.argb))
+                            if (snap.totalInBps > 2048) Text("↓", fontSize = 14.sp, lineHeight = 14.sp, color = Color(ind.argb))
+                        }
+                    }
+                    Spacer(Modifier.width(10.dp))
                     Text(
                         text = headline,
                         fontFamily = MetroFont,
@@ -234,8 +253,20 @@ internal fun SyncthingTab(
                     StCircleAction(
                         icon = Icons.Filled.QrCode,
                         label = "device id",
-                        enabled = snap.myId.isNotBlank(),
-                        onClick = { showQr = true },
+                        onClick = {
+                            if (snap.myId.isNotBlank()) showQr = true
+                            else AppSnackbar.show(context, "Start Syncthing first — the Device ID appears once it is running")
+                        },
+                    )
+                    StCircleAction(
+                        icon = Icons.Filled.Language,
+                        label = "web gui",
+                        enabled = isRunning,
+                        onClick = {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://${SyncthingPrefs.GUI_ADDRESS}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            }
+                        },
                     )
                     StCircleAction(
                         icon = Icons.Filled.Settings,
@@ -1301,7 +1332,7 @@ private fun StSettingsDialog(
                 }
 
                 StSectionLabel("ADVANCED")
-                StMetroButton("open web gui (127.0.0.1:8384)") {
+                StMetroButton("open web gui (${SyncthingPrefs.GUI_ADDRESS})") {
                     runCatching {
                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://${SyncthingPrefs.GUI_ADDRESS}")))
                     }

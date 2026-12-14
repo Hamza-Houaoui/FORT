@@ -580,7 +580,8 @@ class SyncthingService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_server)
+            .setSmallIcon(R.drawable.ic_syncthing)
+            .setColor(SyncthingManager.state.value.indicator().argb.toInt())
             .setContentTitle("FORT Syncthing")
             .setContentText(text)
             .setOngoing(true)

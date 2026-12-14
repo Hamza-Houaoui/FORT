@@ -101,6 +101,18 @@ data class StSnapshot(
     val errorMessage: String? = null,
 )
 
+/** Status-icon colour: white idle, sky blue transferring, orange no network, red stopped/error. */
+enum class StIndicator(val argb: Long) {
+    IDLE(0xFFFFFFFF), TRANSFER(0xFF29B6F6), NO_NETWORK(0xFFFF9800), STOPPED(0xFFE51400)
+}
+
+fun StSnapshot.indicator(): StIndicator = when (runState) {
+    SyncthingRunState.STOPPED, SyncthingRunState.ERROR -> StIndicator.STOPPED
+    SyncthingRunState.WAITING_CONDITIONS ->
+        if (statusDetail.contains("network", true) || statusDetail.contains("Wi-Fi", true)) StIndicator.NO_NETWORK else StIndicator.IDLE
+    else -> if (totalInBps > 2048 || totalOutBps > 2048 || folders.any { it.state == "syncing" }) StIndicator.TRANSFER else StIndicator.IDLE
+}
+
 object SyncthingPrefs {
     private const val KEY_ENABLED = "st_enabled"
     private const val KEY_WIFI_ONLY = "st_wifi_only"
@@ -108,7 +120,8 @@ object SyncthingPrefs {
     private const val KEY_CHARGING_ONLY = "st_charging_only"
     private const val KEY_START_ON_BOOT = "st_start_on_boot"
     private const val KEY_API_KEY = "st_api_key"
-    const val GUI_PORT = 8384
+    // Not 8384: another Syncthing app on the phone may already own that port.
+    const val GUI_PORT = 18384
     const val GUI_ADDRESS = "127.0.0.1:$GUI_PORT"
 
     private fun sp(ctx: Context) = PreferenceManager.getDefaultSharedPreferences(ctx)

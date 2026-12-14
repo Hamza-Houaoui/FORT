@@ -64,12 +64,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import android.content.SharedPreferences
 import androidx.preference.PreferenceManager
+import com.the412banner.bfe.R
 import com.the412banner.bfe.cloud.CloudSection
 import com.the412banner.bfe.cloud.CloudServices
 import com.the412banner.bfe.cloud.CloudSetup
 import com.the412banner.bfe.cloud.RemoteShortcuts
 import com.the412banner.bfe.server.ServerManager
 import com.the412banner.bfe.storage.RemoteBackend
+import com.the412banner.bfe.syncthing.StIndicator
+import com.the412banner.bfe.syncthing.SyncthingManager
+import com.the412banner.bfe.syncthing.indicator
 import com.the412banner.bfe.ui.components.BfeDropdownMenu
 import com.the412banner.bfe.ui.icons.FileTypeIcon
 import com.the412banner.bfe.ui.screens.MenuItemDivider
@@ -338,10 +342,26 @@ internal fun MetroHome(
         }
 
         // ── Classic Windows Phone Bottom Command Bar ──
+        val stSnap by SyncthingManager.state.collectAsState()
+        val stInd = stSnap.indicator()
+        val stTint = if (stInd == StIndicator.IDLE) cs.onSurface else Color(stInd.argb)
+        val stLabel = when (stInd) {
+            StIndicator.IDLE -> "sync"
+            StIndicator.TRANSFER -> "syncing"
+            StIndicator.NO_NETWORK -> "no net"
+            StIndicator.STOPPED -> "stopped"
+        }
         MetroCommandBar(
             items = listOf(
                 MetroCommandItem(Icons.Filled.FolderOpen, "files", onClick = onOpenFiles),
                 MetroCommandItem(Icons.Filled.Add, "add", onClick = appStorage.add),
+                MetroCommandItem(
+                    icon = Icons.Filled.Refresh,
+                    label = stLabel,
+                    onClick = { scope.launch { pager.animateScrollToPage(3) } },
+                    drawableRes = R.drawable.ic_syncthing,
+                    tintOverride = stTint,
+                ),
                 MetroCommandItem(Icons.Filled.Settings, "settings", onClick = onOpenSettings),
                 MetroCommandItem(
                     icon = Icons.Filled.MoreVert,

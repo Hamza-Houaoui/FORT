@@ -40,6 +40,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -217,6 +218,8 @@ data class MetroCommandItem(
     val enabled: Boolean = true,
     val selected: Boolean = false,
     val menu: (@Composable () -> Unit)? = null,
+    val drawableRes: Int? = null,
+    val tintOverride: Color? = null,
 )
 
 /**
@@ -241,6 +244,7 @@ fun MetroCommandBar(
         items.forEach { item ->
             val fg = when {
                 !item.enabled -> cs.onSurfaceVariant.copy(alpha = 0.35f)
+                item.tintOverride != null -> item.tintOverride
                 item.selected -> cs.primary
                 else -> cs.onSurface
             }
@@ -264,12 +268,21 @@ fun MetroCommandBar(
                             .clip(CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(
-                            imageVector = item.icon,
-                            contentDescription = item.label,
-                            tint = fg,
-                            modifier = Modifier.size(18.dp),
-                        )
+                        if (item.drawableRes != null) {
+                            Icon(
+                                painter = painterResource(item.drawableRes),
+                                contentDescription = item.label,
+                                tint = fg,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        } else {
+                            Icon(
+                                imageVector = item.icon,
+                                contentDescription = item.label,
+                                tint = fg,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
                     }
                     Text(
                         text = item.label.lowercase(),
