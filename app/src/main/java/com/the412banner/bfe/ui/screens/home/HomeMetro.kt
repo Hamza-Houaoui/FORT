@@ -8,12 +8,14 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -37,8 +39,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -47,12 +53,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.content.SharedPreferences
+import androidx.preference.PreferenceManager
+import com.the412banner.bfe.cloud.CloudSection
+import com.the412banner.bfe.cloud.CloudServices
+import com.the412banner.bfe.cloud.CloudSetup
+import com.the412banner.bfe.cloud.RemoteShortcuts
 import com.the412banner.bfe.server.ServerManager
-import com.the412banner.bfe.ui.components.BRAND_NAME
+import com.the412banner.bfe.storage.RemoteBackend
 import com.the412banner.bfe.ui.components.BfeDropdownMenu
 import com.the412banner.bfe.ui.icons.FileTypeIcon
 import com.the412banner.bfe.ui.screens.MenuItemDivider
@@ -63,6 +80,7 @@ import com.the412banner.bfe.ui.theme.MetroCommandItem
 import com.the412banner.bfe.ui.theme.MetroFont
 import kotlinx.coroutines.launch
 import java.io.File
+import kotlin.math.roundToInt
 
 private val METRO_PIVOTS = listOf("storage", "library", "connect")
 
@@ -85,13 +103,30 @@ internal fun MetroHome(
     onOpenSettings: () -> Unit,
     onRefresh: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
     val cs = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
     val pager = rememberPagerState(initialPage = 0) { METRO_PIVOTS.size }
+    val pivotScroll = rememberScrollState()
     val server by ServerManager.state.collectAsState()
     var moreMenu by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
     val checkForUpdates = rememberUpdateCheck()
+
+    // Live-observed connected cloud accounts (shown directly under Downloads in the `storage` tab).
+    var shortcutsTick by remember { mutableIntStateOf(0) }
+    DisposableEffect(context) {
+        val sp = PreferenceManager.getDefaultSharedPreferences(context)
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == "fmRemoteShortcuts") shortcutsTick++
+        }
+        sp.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { sp.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    val cloudAccounts = remember(shortcutsTick) {
+        RemoteShortcuts.list(context).filter { it.section == CloudSection.CLOUD }
+    }
 
     val storageTiles = remember(tiles) {
         tiles.filter { it.key == "main" || it.key.startsWith("sd:") || it.key == "system" || it.key == "downloads" }
@@ -104,70 +139,108 @@ internal fun MetroHome(
         tiles.filterNot { it.key in taken }
     }
 
+    // Track each pivot tab's (x, width) in px inside the horizontal row for the live sliding underline.
+    val tabBounds = remember { mutableStateListOf<Pair<Float, Float>>().apply { repeat(METRO_PIVOTS.size) { add(0f to 0f) } } }
+    LaunchedEffect(pager.currentPage, tabBounds.toList()) {
+        val (x, _) = tabBounds.getOrNull(pager.currentPage) ?: return@LaunchedEffect
+        val padPx = with(density) { 20.dp.toPx() }
+        pivotScroll.animateScrollTo((x - padPx).coerceAtLeast(0f).roundToInt())
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(cs.background)
             .statusBarsPadding(),
     ) {
-        // ── Top uppercase Windows Phone app title ──
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = BRAND_NAME.uppercase(),
-                fontFamily = MetroFont,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 13.sp,
-                letterSpacing = 1.8.sp,
-                color = cs.onBackground,
-            )
-            if (server.anyRunning) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .background(cs.primary)
-                        .clickable(onClick = onOpenServer)
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                ) {
-                    Icon(Icons.Filled.Wifi, null, tint = Color.White, modifier = Modifier.size(13.dp))
-                    Spacer(Modifier.width(5.dp))
-                    Text(
-                        text = "SHARING",
-                        fontFamily = MetroFont,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 10.sp,
-                        letterSpacing = 1.sp,
-                        color = Color.White,
-                    )
-                }
+        if (server.anyRunning) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(cs.primary)
+                    .clickable(onClick = onOpenServer)
+                    .padding(horizontal = 20.dp, vertical = 4.dp),
+            ) {
+                Icon(Icons.Filled.Wifi, null, tint = Color.White, modifier = Modifier.size(13.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "WI-FI SHARING ACTIVE",
+                    fontFamily = MetroFont,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 11.sp,
+                    letterSpacing = 1.2.sp,
+                    color = Color.White,
+                )
             }
         }
 
-        // ── Huge Windows Phone Pivot Headers (storage · library · connect) ──
-        Row(
+        // ── Huge Windows Phone Pivot Headers with live sliding underline bar ──
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(start = 20.dp, end = 20.dp, bottom = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(24.dp),
-            verticalAlignment = Alignment.Bottom,
+                .horizontalScroll(pivotScroll),
         ) {
-            METRO_PIVOTS.forEachIndexed { idx, title ->
-                val active = pager.currentPage == idx
-                Text(
-                    text = title,
-                    fontFamily = MetroFont,
-                    fontWeight = FontWeight.Light,
-                    fontSize = 42.sp,
-                    lineHeight = 46.sp,
-                    color = if (active) cs.onBackground else cs.onSurfaceVariant.copy(alpha = 0.45f),
-                    modifier = Modifier.clickable { scope.launch { pager.animateScrollToPage(idx) } },
-                )
+            Column(modifier = Modifier.width(IntrinsicSize.Max)) {
+                Row(
+                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(24.dp),
+                    verticalAlignment = Alignment.Bottom,
+                ) {
+                    METRO_PIVOTS.forEachIndexed { idx, title ->
+                        val active = pager.currentPage == idx
+                        Text(
+                            text = title,
+                            fontFamily = MetroFont,
+                            fontWeight = FontWeight.Light,
+                            fontSize = 42.sp,
+                            lineHeight = 46.sp,
+                            color = if (active) cs.onBackground else cs.onSurfaceVariant.copy(alpha = 0.42f),
+                            modifier = Modifier
+                                .onGloballyPositioned { coords ->
+                                    val pair = coords.positionInParent().x to coords.size.width.toFloat()
+                                    if (tabBounds[idx] != pair) tabBounds[idx] = pair
+                                }
+                                .clickable { scope.launch { pager.animateScrollToPage(idx) } },
+                        )
+                    }
+                }
+                // Full-width subtle 1.dp baseline + live 2.5.dp sliding bar matching active tab width
+                val cur = pager.currentPage.coerceIn(0, METRO_PIVOTS.lastIndex)
+                val frac = pager.currentPageOffsetFraction
+                val target = when {
+                    frac > 0f -> (cur + 1).coerceAtMost(METRO_PIVOTS.lastIndex)
+                    frac < 0f -> (cur - 1).coerceAtLeast(0)
+                    else -> cur
+                }
+                val t = kotlin.math.abs(frac).coerceIn(0f, 1f)
+                val (x0, w0) = tabBounds[cur]
+                val (x1, w1) = tabBounds[target]
+                val barX = x0 + (x1 - x0) * t
+                val barW = w0 + (w1 - w0) * t
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .align(Alignment.BottomStart)
+                            .background(cs.outlineVariant),
+                    )
+                    if (barW > 0f) {
+                        Box(
+                            modifier = Modifier
+                                .offset { IntOffset(barX.roundToInt(), 0) }
+                                .width(with(density) { barW.toDp() })
+                                .height(2.5.dp)
+                                .align(Alignment.BottomStart)
+                                .background(cs.onBackground),
+                        )
+                    }
+                }
             }
         }
 
@@ -191,6 +264,20 @@ internal fun MetroHome(
                         0 -> {
                             items(storageTiles, key = { it.key }) { tile ->
                                 MetroHomeTileRow(tile)
+                            }
+                            items(cloudAccounts, key = { "cloud:${it.name}" }) { acc ->
+                                val (icon, _) = CloudServices.lookForType(acc.type)
+                                val serviceLabel = CloudServices.all.firstOrNull { it.type == acc.type }?.label ?: acc.type
+                                MetroSimpleRow(
+                                    icon = icon,
+                                    title = acc.name,
+                                    subtitle = serviceLabel,
+                                    accentTile = true,
+                                    onClick = {
+                                        val start = CloudSetup.startPath(context, acc.name)
+                                        onOpenFolder(FmLocationRequest.altStack(RemoteBackend.stackFor(acc.name, start, ""), acc.name))
+                                    },
+                                )
                             }
                             item(key = "hdr_appstorage") {
                                 MetroSectionLabel("APP STORAGE")
