@@ -175,7 +175,7 @@ class SyncthingService : Service() {
             }
             return
         }
-        if (supervisorJob?.isActive == true && process?.isAlive == true) return
+        if (supervisorJob?.isActive == true) return
         startSupervisor()
     }
 
@@ -209,6 +209,12 @@ class SyncthingService : Service() {
 
                 val homeDir = File(filesDir, "syncthing").apply { mkdirs() }
                 val apiKey = SyncthingPrefs.apiKey(this@SyncthingService)
+                // If an orphaned instance from an earlier start still holds the LevelDB lock, shut it down cleanly.
+                val preApi = SyncthingApi(apiKey)
+                if (preApi.ping()) {
+                    preApi.shutdown()
+                    delay(800L)
+                }
                 SyncthingManager.update {
                     it.copy(runState = SyncthingRunState.STARTING, statusDetail = "Starting…", errorMessage = null)
                 }
