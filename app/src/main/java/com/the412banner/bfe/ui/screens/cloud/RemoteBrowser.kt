@@ -101,6 +101,7 @@ import com.the412banner.bfe.ui.components.BfeDropdownMenu
 import com.the412banner.bfe.ui.icons.BfeIcon
 import com.the412banner.bfe.ui.icons.FileIcons
 import com.the412banner.bfe.ui.icons.FileTypeIcon
+import com.the412banner.bfe.ui.theme.MetroFont
 import com.the412banner.bfe.ui.theme.MetroPageHeader
 import com.the412banner.bfe.ui.theme.isMetro
 import com.the412banner.bfe.cloud.CloudServices
@@ -795,9 +796,9 @@ private fun Breadcrumb(remoteName: String, path: String, onGo: (String) -> Unit)
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .bfeBarBackground(MaterialTheme.colorScheme.surfaceContainer)
+            .then(if (isMetro) Modifier.background(MaterialTheme.colorScheme.background) else Modifier.bfeBarBackground(MaterialTheme.colorScheme.surfaceContainer))
             .horizontalScroll(scroll)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+            .padding(horizontal = if (isMetro) 14.dp else 8.dp, vertical = 4.dp),
     ) {
         Crumb(remoteName, current = segs.isEmpty()) { onGo("") }
         segs.forEachIndexed { i, s ->
@@ -831,27 +832,41 @@ private fun EntryRow(
     trailing: @Composable () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
+    val metro = isMetro
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .background(if (selected) cs.secondaryContainer else Color.Transparent)
+            .background(if (selected) (if (metro) cs.primary.copy(alpha = 0.16f) else cs.secondaryContainer) else Color.Transparent)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+            .padding(
+                start = if (metro) 20.dp else 12.dp,
+                end = if (metro) 8.dp else 4.dp,
+                top = if (metro) 7.dp else 6.dp,
+                bottom = if (metro) 7.dp else 6.dp,
+            ),
     ) {
         if (selecting) {
             Checkbox(checked = selected, onCheckedChange = { onClick() })
         }
         val thumb = RemoteThumbs.modelFor(remote, e.path, e.name, e.size, e.modTime, e.isDir)
+        val iconDp = if (metro) 48.dp else 28.dp
         if (thumb != null) {
-            Box(Modifier.padding(horizontal = 4.dp)) { FileThumb(e.name, thumb, video = false, size = 28.dp, corner = 4.dp, badge = false) }
+            Box(if (metro) Modifier else Modifier.padding(horizontal = 4.dp)) {
+                FileThumb(e.name, thumb, video = false, size = iconDp, corner = if (metro) 0.dp else 4.dp, badge = false)
+            }
         } else {
-            FileTypeIcon(e.name, e.isDir, Modifier.padding(horizontal = 4.dp), size = 28.dp)
+            FileTypeIcon(e.name, e.isDir, if (metro) Modifier else Modifier.padding(horizontal = 4.dp), size = iconDp)
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(if (metro) 14.dp else 12.dp))
         Column(Modifier.weight(1f)) {
-            Text(e.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (subtitle.isNotEmpty()) Text(subtitle, fontSize = 12.sp, color = cs.onSurfaceVariant, maxLines = 1)
+            if (metro) {
+                Text(e.name, fontFamily = MetroFont, fontSize = 20.sp, lineHeight = 24.sp, color = cs.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (subtitle.isNotEmpty()) Text(subtitle, fontFamily = MetroFont, fontSize = 13.sp, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            } else {
+                Text(e.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (subtitle.isNotEmpty()) Text(subtitle, fontSize = 12.sp, color = cs.onSurfaceVariant, maxLines = 1)
+            }
         }
         trailing()
     }

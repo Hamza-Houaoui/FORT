@@ -1009,6 +1009,25 @@ fun FileManagerScreen(
                                 onClick = { metroMoreMenu = true },
                                 menu = {
                                     BfeDropdownMenu(expanded = metroMoreMenu, onDismissRequest = { metroMoreMenu = false }) {
+                                        DropdownMenuItem(
+                                            text = { Text(if (active.showFavorites) "Hide favorites" else "Favorites") },
+                                            leadingIcon = { Icon(if (active.showFavorites) Icons.Filled.Star else Icons.Filled.StarBorder, null) },
+                                            onClick = { metroMoreMenu = false; active.showFavorites = !active.showFavorites },
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(if (active.viewMode.shownIn(effectiveDual) == FmViewMode.GRID) "List view" else "Grid view") },
+                                            leadingIcon = {
+                                                Icon(
+                                                    if (active.viewMode.shownIn(effectiveDual) == FmViewMode.GRID) Icons.Filled.ViewList else Icons.Filled.GridView,
+                                                    null,
+                                                )
+                                            },
+                                            onClick = {
+                                                metroMoreMenu = false
+                                                active.viewMode = if (active.viewMode.shownIn(effectiveDual) == FmViewMode.GRID) FmViewMode.LIST else FmViewMode.GRID
+                                                prefs.edit().putString("fmViewMode", active.viewMode.name.lowercase()).apply()
+                                            },
+                                        )
                                         FmToolsMenuItems(active, browsing, onOpenSettings, onDone = { metroMoreMenu = false })
                                     }
                                 },
@@ -1203,9 +1222,14 @@ private fun MetroFmHeader(
         active.showFavorites -> "favorites"
         else -> (folderName.ifBlank { driveLabel }).lowercase()
     }
+    val freeSpaceText = remember(active.path, active.isAlt) {
+        if (active.isAlt) null
+        else runCatching { File(active.path).usableSpace }.getOrDefault(0L)
+            .takeIf { it > 0 }?.let { "${StringUtils.formatBytes(it)} free" }
+    }
     val subPath: String? = when {
         selection != null || active.showFavorites || active.isAlt -> null
-        active.path == active.rootPath -> null
+        active.path == active.rootPath -> freeSpaceText
         else -> active.path.removePrefix(active.rootPath).trimStart('/')
     }
 
@@ -1214,7 +1238,7 @@ private fun MetroFmHeader(
             .fillMaxWidth()
             .background(cs.background)
             .statusBarsPadding()
-            .padding(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 6.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1225,14 +1249,14 @@ private fun MetroFmHeader(
                     text = "${driveLabel.uppercase()} ▾",
                     fontFamily = MetroFont,
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 12.sp,
+                    fontSize = 13.sp,
                     letterSpacing = 1.6.sp,
                     color = cs.primary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .clickable { showDriveMenu = true }
-                        .padding(vertical = 4.dp),
+                        .padding(vertical = 2.dp),
                 )
                 BfeDropdownMenu(
                     expanded = showDriveMenu,
@@ -1244,44 +1268,14 @@ private fun MetroFmHeader(
             }
             if (selection != null) {
                 SelectionMenuButton(selection)
-            } else {
-                IconButton(
-                    onClick = { active.showFavorites = !active.showFavorites },
-                    modifier = Modifier.size(36.dp),
-                ) {
-                    Icon(
-                        imageVector = if (active.showFavorites) Icons.Filled.Star else Icons.Filled.StarBorder,
-                        contentDescription = if (active.showFavorites) "Hide favorites" else "Show favorites",
-                        tint = if (active.showFavorites) cs.primary else cs.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                IconButton(
-                    onClick = {
-                        active.viewMode = active.viewMode.nextIn(dualPane)
-                        prefs.edit().putString("fmViewMode", active.viewMode.name.lowercase()).apply()
-                    },
-                    modifier = Modifier.size(36.dp),
-                ) {
-                    Icon(
-                        imageVector = when (active.viewMode.shownIn(dualPane)) {
-                            FmViewMode.GRID -> Icons.Filled.GridView
-                            FmViewMode.LIST -> Icons.Filled.ViewList
-                            FmViewMode.COMPACT -> Icons.Filled.DensitySmall
-                        },
-                        contentDescription = "View mode",
-                        tint = cs.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
             }
         }
         Text(
             text = titleText,
             fontFamily = MetroFont,
             fontWeight = FontWeight.Light,
-            fontSize = 34.sp,
-            lineHeight = 38.sp,
+            fontSize = 42.sp,
+            lineHeight = 46.sp,
             color = if (selection != null) cs.primary else cs.onBackground,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -1290,7 +1284,7 @@ private fun MetroFmHeader(
             Text(
                 text = subPath,
                 fontFamily = MetroFont,
-                fontSize = 12.sp,
+                fontSize = 13.sp,
                 color = cs.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -3622,7 +3616,7 @@ fun BrowserPane(
         }
         val locDisplayPath = currentFile?.absolutePath
             ?: (paneState.altLabel + paneState.altStack.drop(1).joinToString("") { " / ${it.name}" })
-        if (!paneState.showFavorites) {
+        if (!paneState.showFavorites && !isMetro) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
@@ -3674,7 +3668,7 @@ fun BrowserPane(
             }
         }
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+        if (!isMetro) HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
         // ── Paste banner ──
         if (clipboard.isNotEmpty()) {
@@ -4193,6 +4187,107 @@ private fun FileItemRow(
         }
     }
     val thumbModel: Any = thumbModelFor(file)
+
+    // ── Windows Phone Metro row ── exact match to HomeMetro's `storage` tab rows:
+    // 48.dp sharp square tile + 20.sp Selawik title + 13.sp subtitle underneath, no card, no dividers.
+    if (isMetro) {
+        val cs = MaterialTheme.colorScheme
+        val sub = listOf(detailLabel, dateOnlyLabel).filter { it.isNotEmpty() }.joinToString(" · ")
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .combinedClickable(
+                    onClick = { if (selectionMode) onToggleSelect() else onTap() },
+                    onLongClick = onLongPress,
+                )
+                .background(if (selected) cs.primary.copy(alpha = 0.16f) else Color.Transparent)
+                .padding(start = 20.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
+        ) {
+            if (selectionMode) {
+                Icon(
+                    if (selected) Icons.Filled.CheckBox else Icons.Filled.CheckBoxOutlineBlank,
+                    contentDescription = null,
+                    tint = if (selected) cs.primary else cs.onSurfaceVariant,
+                    modifier = Modifier.size(22.dp),
+                )
+                Spacer(Modifier.width(12.dp))
+            }
+            when {
+                exeIcon != null -> Image(bitmap = exeIcon!!, contentDescription = null, modifier = Modifier.size(48.dp))
+                isImage || isVideo -> FileThumb(file.name, thumbModel, isVideo, size = 48.dp, corner = 0.dp, badge = true)
+                else -> FileTypeIcon(file.name, isDir, size = 48.dp)
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = file.name,
+                    fontFamily = MetroFont,
+                    fontWeight = FontWeight.Normal,
+                    fontSize = 20.sp,
+                    lineHeight = 24.sp,
+                    color = cs.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (sub.isNotEmpty()) {
+                    Text(
+                        text = sub,
+                        fontFamily = MetroFont,
+                        fontWeight = FontWeight.Normal,
+                        fontSize = 13.sp,
+                        color = cs.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (showActions) {
+                Box {
+                    IconButton(onClick = onMenu, modifier = Modifier.size(40.dp)) {
+                        Icon(
+                            Icons.Filled.MoreVert,
+                            contentDescription = "Actions",
+                            tint = cs.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    BfeDropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = onDismissMenu,
+                        modifier = Modifier.outlinedMenuCard(),
+                    ) {
+                        FileContextMenuItems(
+                            file = file,
+                            isFavorite = isFavorite,
+                            onSelect = onSelect,
+                            onOpenWith = onOpenWith,
+                            onInstallApk = onInstallApk,
+                            onBundle = onBundle,
+                            onShare = onShare,
+                            onUnpack = onUnpack,
+                            onFastExtract = onFastExtract,
+                            onCompress = onCompress,
+                            onCloneApk = onCloneApk,
+                            onEditApk = onEditApk,
+                            onSignApk = onSignApk,
+                            onConvert = onConvert,
+                            onRename = onRename,
+                            onCopy = onCopy,
+                            onCut = onCut,
+                            onDelete = onDelete,
+                            onToggleFavorite = onToggleFavorite,
+                            onProperties = onProperties,
+                            onDismissMenu = onDismissMenu,
+                            onBrowse = onBrowse,
+                            onExtractTo = onExtractTo,
+                        )
+                    }
+                }
+            }
+        }
+        return
+    }
 
     // ── Compact (dense) row ── minimal single-line row, ~28dp tall, with a thin divider.
     if (dense) {

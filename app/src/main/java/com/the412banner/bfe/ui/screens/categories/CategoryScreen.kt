@@ -114,6 +114,7 @@ import com.the412banner.bfe.ui.components.BfeDropdownMenu
 import com.the412banner.bfe.ui.icons.BfeIcon
 import com.the412banner.bfe.ui.icons.FileTypeIcon
 import com.the412banner.bfe.ui.icons.fileIconRes
+import com.the412banner.bfe.ui.theme.MetroFont
 import com.the412banner.bfe.ui.theme.MetroPageHeader
 import com.the412banner.bfe.ui.theme.isMetro
 import com.the412banner.bfe.UnpackArchiveActivity
@@ -841,6 +842,83 @@ private fun MediaListRow(
 ) {
     val context = LocalContext.current
     val folder = remember(item.path) { File(item.path).parentFile?.name.orEmpty() }
+    val subLine = listOfNotNull(
+        StringUtils.formatBytes(item.size),
+        date.takeIf { it > 0 }?.let { DateText.dateTime(context, it) },
+        folder.takeIf { it.isNotEmpty() },
+    ).joinToString(" · ")
+    @Composable
+    fun RowMenu() {
+        if (!selectionMode) Box {
+            IconButton(onClick = onMenu) {
+                Icon(
+                    Icons.Filled.MoreVert,
+                    "Actions",
+                    tint = if (isMetro) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            BfeDropdownMenu(expanded = menuExpanded, onDismissRequest = onDismissMenu, modifier = Modifier.outlinedMenuCard()) {
+                @Composable
+                fun Item(label: String, icon: ImageVector, danger: Boolean = false, action: () -> Unit) {
+                    val tint = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                    DropdownMenuItem(
+                        text = { Text(label, color = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) },
+                        leadingIcon = { Icon(icon, null, tint = tint) },
+                        onClick = { onDismissMenu(); action() },
+                    )
+                }
+                Item("Open with…", Icons.Filled.OpenInNew, action = onOpenWith)
+                Item("Show in folder", Icons.Filled.FolderOpen, action = onShowInFolder)
+                Item("Share", Icons.Filled.Share, action = onShare)
+                MenuItemDivider()
+                Item("Copy to…", Icons.Filled.FileCopy, action = onCopy)
+                Item("Move to…", Icons.Filled.ContentCut, action = onMove)
+                MenuItemDivider()
+                Item("Delete", Icons.Filled.Delete, danger = true, action = onDelete)
+            }
+        }
+    }
+    if (isMetro) {
+        val cs = MaterialTheme.colorScheme
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .combinedClickable(onClick = onTap, onLongClick = onLongPress)
+                .background(if (selected) cs.primary.copy(alpha = 0.16f) else Color.Transparent)
+                .padding(start = 20.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
+        ) {
+            if (selectionMode) {
+                Checkbox(checked = selected, onCheckedChange = { onTap() })
+                Spacer(Modifier.width(4.dp))
+            }
+            MediaThumb(item, 48.dp, Modifier.size(48.dp))
+            Spacer(Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    item.name,
+                    fontFamily = MetroFont,
+                    fontWeight = FontWeight.Normal,
+                    fontSize = 20.sp,
+                    lineHeight = 24.sp,
+                    color = cs.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    subLine,
+                    fontFamily = MetroFont,
+                    fontSize = 13.sp,
+                    color = cs.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            RowMenu()
+        }
+        return
+    }
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -865,41 +943,14 @@ private fun MediaListRow(
             Column(modifier = Modifier.weight(1f)) {
                 Text(item.name, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    listOfNotNull(
-                        StringUtils.formatBytes(item.size),
-                        date.takeIf { it > 0 }?.let { DateText.dateTime(context, it) },
-                        folder.takeIf { it.isNotEmpty() },
-                    ).joinToString("  ·  "),
+                    subLine,
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (!selectionMode) Box {
-                IconButton(onClick = onMenu) {
-                    Icon(Icons.Filled.MoreVert, "Actions", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                }
-                BfeDropdownMenu(expanded = menuExpanded, onDismissRequest = onDismissMenu, modifier = Modifier.outlinedMenuCard()) {
-                    @Composable
-                    fun Item(label: String, icon: ImageVector, danger: Boolean = false, action: () -> Unit) {
-                        val tint = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-                        DropdownMenuItem(
-                            text = { Text(label, color = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) },
-                            leadingIcon = { Icon(icon, null, tint = tint) },
-                            onClick = { onDismissMenu(); action() },
-                        )
-                    }
-                    Item("Open with…", Icons.Filled.OpenInNew, action = onOpenWith)
-                    Item("Show in folder", Icons.Filled.FolderOpen, action = onShowInFolder)
-                    Item("Share", Icons.Filled.Share, action = onShare)
-                    MenuItemDivider()
-                    Item("Copy to…", Icons.Filled.FileCopy, action = onCopy)
-                    Item("Move to…", Icons.Filled.ContentCut, action = onMove)
-                    MenuItemDivider()
-                    Item("Delete", Icons.Filled.Delete, danger = true, action = onDelete)
-                }
-            }
+            RowMenu()
         }
     }
 }

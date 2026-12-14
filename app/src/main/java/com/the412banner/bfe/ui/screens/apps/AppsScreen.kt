@@ -93,6 +93,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.the412banner.bfe.ui.theme.MetroFont
 import com.the412banner.bfe.ui.theme.MetroPageHeader
 import com.the412banner.bfe.ui.theme.isMetro
 import com.the412banner.bfe.ui.components.BfeDropdownMenu
@@ -552,6 +553,57 @@ private fun AppIcon(pkg: String, sizeDp: Int) {
 @Composable
 private fun AppRow(app: AppEntry, size: AppSize?, showSystemBadge: Boolean, onClick: () -> Unit) {
     val context = LocalContext.current
+    val metaLine = listOfNotNull(
+        app.versionName.takeIf { it.isNotBlank() }?.let { "v$it" },
+        size?.let { StringUtils.formatBytes(it.total) } ?: "APK ${StringUtils.formatBytes(app.apkBytes)}",
+    ).joinToString(" · ")
+    if (isMetro) {
+        val cs = MaterialTheme.colorScheme
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick)
+                .padding(horizontal = 20.dp, vertical = 7.dp),
+        ) {
+            AppIcon(app.packageName, 48)
+            Spacer(Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        app.label,
+                        fontFamily = MetroFont,
+                        fontWeight = FontWeight.Normal,
+                        fontSize = 20.sp,
+                        lineHeight = 24.sp,
+                        color = cs.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (showSystemBadge && app.isSystem) {
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            "SYSTEM",
+                            fontFamily = MetroFont,
+                            fontSize = 10.sp,
+                            letterSpacing = 0.8.sp,
+                            color = cs.primary,
+                        )
+                    }
+                }
+                Text(
+                    metaLine,
+                    fontFamily = MetroFont,
+                    fontSize = 13.sp,
+                    color = cs.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        return
+    }
     Card(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp).clickable(onClick = onClick),
         shape = RoundedCornerShape(10.dp),
@@ -575,10 +627,7 @@ private fun AppRow(app: AppEntry, size: AppSize?, showSystemBadge: Boolean, onCl
                     }
                 }
                 Text(
-                    listOfNotNull(
-                        app.versionName.takeIf { it.isNotBlank() }?.let { "v$it" },
-                        size?.let { StringUtils.formatBytes(it.total) } ?: "APK ${StringUtils.formatBytes(app.apkBytes)}",
-                    ).joinToString("  ·  "),
+                    metaLine,
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

@@ -12,9 +12,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import com.the412banner.bfe.ui.theme.Glass
 import com.the412banner.bfe.ui.theme.LocalGlass
 import com.the412banner.bfe.ui.theme.isAurora
+import com.the412banner.bfe.ui.theme.isMetro
 import com.the412banner.bfe.ui.theme.rimBrush
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
@@ -54,6 +56,27 @@ fun BfeDropdownMenu(
                         drawRect(Brush.verticalGradient(0f to Color.White.copy(alpha = if (g.palette.dark) 0.05f else 0.35f), 0.4f to Color.Transparent))
                     }
                     .border(Glass.HairlineWidth, g.rimBrush(), MenuShape),
+                offset = offset,
+                scrollState = scrollState,
+                properties = properties,
+                content = content,
+            )
+        }
+        return
+    }
+    if (isMetro) {
+        // Windows Phone 8.1 context/overflow menu: sharp 0.dp rectangle, solid dark/light panel,
+        // crisp 2.dp border, no rounded corners, no tinted glass.
+        val cs = MaterialTheme.colorScheme
+        val sharpShape = RoundedCornerShape(0.dp)
+        MaterialTheme(
+            colorScheme = cs.copy(surfaceContainer = cs.surfaceContainerHigh),
+            shapes = MaterialTheme.shapes.copy(extraSmall = sharpShape),
+        ) {
+            DropdownMenu(
+                expanded = expanded,
+                onDismissRequest = onDismissRequest,
+                modifier = modifier.border(2.dp, cs.outline, sharpShape),
                 offset = offset,
                 scrollState = scrollState,
                 properties = properties,
