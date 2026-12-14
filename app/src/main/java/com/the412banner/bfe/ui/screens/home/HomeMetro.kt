@@ -82,7 +82,7 @@ import kotlinx.coroutines.launch
 import java.io.File
 import kotlin.math.roundToInt
 
-private val METRO_PIVOTS = listOf("storage", "library", "connect", "storage sense")
+private val METRO_PIVOTS = listOf("storage", "library", "connect", "storage sense", "time", "battery", "network")
 
 /**
  * Windows Phone 8 / 8.1 Metro Pivot Hub Home screen for FORT:
@@ -257,13 +257,16 @@ internal fun MetroHome(
                 state = pager,
                 modifier = Modifier.fillMaxSize(),
             ) { page ->
-                if (page == 3) {
-                    StorageSensePage(refreshTick = senseRefreshTick)
-                } else LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
+                when (page) {
+                    3 -> StorageSensePage(refreshTick = senseRefreshTick)
+                    4 -> TimeSensePage(refreshTick = senseRefreshTick)
+                    5 -> BatterySensePage(refreshTick = senseRefreshTick)
+                    6 -> NetworkSensePage(refreshTick = senseRefreshTick)
+                    else -> LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 18.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
                     when (page) {
                         0 -> {
                             items(storageTiles, key = { it.key }) { tile ->
@@ -327,6 +330,7 @@ internal fun MetroHome(
                                 MetroHomeTileRow(tile)
                             }
                         }
+                    }
                     }
                 }
             }
