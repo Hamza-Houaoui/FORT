@@ -34,6 +34,8 @@
          hold a Wi-Fi lock while files are being shared. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- Auto-start embedded Syncthing background sync after device reboot when enabled. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!-- The Open with sheet lists every app that can VIEW a file. Not needed at targetSdk 28, but
          declared so the list keeps working if targetSdk is raised past 29 (package visibility). -->
@@ -726,6 +728,20 @@
             android:name="com.the412banner.bfe.cloud.CloudTransferService"
             android:foregroundServiceType="dataSync"
             android:exported="false" />
+
+        <!-- Embedded Syncthing background daemon + boot receiver. -->
+        <service
+            android:name="com.the412banner.bfe.syncthing.SyncthingService"
+            android:foregroundServiceType="dataSync"
+            android:exported="false" />
+        <receiver
+            android:name="com.the412banner.bfe.syncthing.SyncthingBootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <!-- "Return to BFE" on the page rclone shows after a browser sign-in (bfe-auth://done):
              only brings BFE's task back to the front. -->
