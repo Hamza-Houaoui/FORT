@@ -218,6 +218,7 @@ internal fun MetroHome(
                 val (x1, w1) = tabBounds[target]
                 val barX = x0 + (x1 - x0) * t
                 val barW = w0 + (w1 - w0) * t
+                val padPx = with(density) { 20.dp.toPx() }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -233,7 +234,7 @@ internal fun MetroHome(
                     if (barW > 0f) {
                         Box(
                             modifier = Modifier
-                                .offset { IntOffset(barX.roundToInt(), 0) }
+                                .offset { IntOffset((barX + padPx).roundToInt(), 0) }
                                 .width(with(density) { barW.toDp() })
                                 .height(2.5.dp)
                                 .align(Alignment.BottomStart)
