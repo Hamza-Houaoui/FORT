@@ -12,10 +12,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.the412banner.bfe.ui.theme.isMetro
 import io.nayuki.qrcodegen.QrCode
 import kotlin.math.floor
 
@@ -29,7 +31,7 @@ fun QrCodeImage(text: String, size: Dp = 176.dp, modifier: Modifier = Modifier) 
     Canvas(
         modifier
             .size(size)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(if (isMetro) RectangleShape else RoundedCornerShape(10.dp))
             .background(Color.White)
             .padding(10.dp)
             .semantics { contentDescription = "QR code for $text" },

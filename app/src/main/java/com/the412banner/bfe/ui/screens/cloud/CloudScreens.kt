@@ -83,6 +83,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.the412banner.bfe.ui.components.BfeDropdownMenu
 import com.the412banner.bfe.ui.icons.BfeIcon
+import com.the412banner.bfe.ui.theme.MetroCommandBar
+import com.the412banner.bfe.ui.theme.MetroCommandItem
 import com.the412banner.bfe.ui.theme.MetroPageHeader
 import com.the412banner.bfe.ui.theme.isMetro
 import com.the412banner.bfe.cloud.CloudSection
@@ -425,13 +427,35 @@ private fun AccountsPage(
             }
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = onAdd,
-                icon = { Icon(Icons.Filled.Add, null) },
-                text = { Text(if (section == CloudSection.CLOUD) "Add account" else "Add connection") },
-            )
+            if (!isMetro) {
+                ExtendedFloatingActionButton(
+                    onClick = onAdd,
+                    icon = { Icon(Icons.Filled.Add, null) },
+                    text = { Text(if (section == CloudSection.CLOUD) "Add account" else "Add connection") },
+                )
+            }
         },
-        bottomBar = { CloudTransferPill(onClick = onTransfers) },
+        bottomBar = {
+            Column {
+                CloudTransferPill(onClick = onTransfers)
+                if (isMetro) {
+                    MetroCommandBar(
+                        items = listOf(
+                            MetroCommandItem(
+                                icon = Icons.Filled.Add,
+                                label = if (section == CloudSection.CLOUD) "add account" else "add",
+                                onClick = onAdd,
+                            ),
+                            MetroCommandItem(
+                                icon = Icons.Filled.Refresh,
+                                label = "refresh",
+                                onClick = { tick++ },
+                            ),
+                        ),
+                    )
+                }
+            }
+        },
     ) { pad ->
         val list = remotes
         PullRefreshBox(onRefresh = { tick++ }, modifier = Modifier.padding(pad).fillMaxSize()) {

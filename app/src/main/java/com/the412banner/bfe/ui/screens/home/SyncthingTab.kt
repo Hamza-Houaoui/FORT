@@ -99,6 +99,7 @@ import com.the412banner.bfe.syncthing.SyncthingRunState
 import com.the412banner.bfe.ui.screens.FileManagerScreen
 import com.the412banner.bfe.ui.screens.server.QrCodeImage
 import com.the412banner.bfe.ui.theme.MetroFont
+import com.the412banner.bfe.ui.theme.MetroToggle
 import com.the412banner.bfe.util.AppSnackbar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -1418,7 +1419,7 @@ private fun StToggleRow(label: String, checked: Boolean, onCheckedChange: (Boole
             color = cs.onBackground,
             modifier = Modifier.weight(1f),
         )
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        MetroToggle(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 

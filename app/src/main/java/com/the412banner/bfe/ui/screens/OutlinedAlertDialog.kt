@@ -7,6 +7,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -15,6 +16,7 @@ import com.the412banner.bfe.ui.theme.Glass
 import com.the412banner.bfe.ui.theme.LocalGlass
 import com.the412banner.bfe.ui.theme.WindowBlurBehind
 import com.the412banner.bfe.ui.theme.isAurora
+import com.the412banner.bfe.ui.theme.isMetro
 import com.the412banner.bfe.ui.theme.rememberWindowBlurAvailable
 import com.the412banner.bfe.ui.theme.rimBrush
 
@@ -64,6 +66,26 @@ internal fun OutlinedAlertDialog(
             textContentColor = textContentColor,
             tonalElevation = 0.dp,
             properties = properties
+        )
+        return
+    }
+    if (isMetro) {
+        val cs = MaterialTheme.colorScheme
+        AlertDialog(
+            onDismissRequest = onDismissRequest,
+            confirmButton = confirmButton,
+            modifier = modifier.border(2.dp, cs.outline, RectangleShape),
+            dismissButton = dismissButton,
+            icon = icon,
+            title = title,
+            text = text,
+            shape = RectangleShape,
+            containerColor = cs.surfaceContainerHigh,
+            iconContentColor = iconContentColor,
+            titleContentColor = cs.onSurface,
+            textContentColor = cs.onSurface,
+            tonalElevation = 0.dp,
+            properties = properties,
         )
         return
     }

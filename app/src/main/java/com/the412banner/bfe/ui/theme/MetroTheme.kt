@@ -1,5 +1,13 @@
 package com.the412banner.bfe.ui.theme
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,6 +22,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -29,14 +38,18 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
+import androidx.compose.material3.SnackbarData
 import androidx.compose.material3.Text
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -422,6 +435,123 @@ fun MetroPageHeader(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(start = if (onBack != null) 12.dp else 0.dp, end = 8.dp, top = 2.dp),
+            )
+        }
+    }
+}
+
+/**
+ * Authentic Windows Phone 8.1 sharp 0.dp toggle switch:
+ * rectangular 2.dp-outlined track that fills with accent when ON, and a sharp sliding thumb.
+ */
+@Composable
+fun MetroToggle(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val cs = MaterialTheme.colorScheme
+    val thumbX by animateDpAsState(
+        targetValue = if (checked) 36.dp else 0.dp,
+        animationSpec = tween(140),
+        label = "metro_toggle",
+    )
+    val alpha = if (enabled) 1f else 0.4f
+    Box(
+        modifier = modifier
+            .size(width = 50.dp, height = 22.dp)
+            .clickable(enabled = enabled, role = Role.Switch) { onCheckedChange(!checked) },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(18.dp)
+                .border(2.dp, cs.onBackground.copy(alpha = alpha))
+                .padding(3.dp),
+        ) {
+            if (checked) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(12.dp)
+                        .background(cs.primary.copy(alpha = alpha)),
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .offset(x = thumbX)
+                .size(width = 14.dp, height = 22.dp)
+                .background(cs.onBackground.copy(alpha = alpha)),
+        )
+    }
+}
+
+/**
+ * Authentic Windows Phone 8.1 indeterminate 5-dot horizontal running progress indicator.
+ */
+@Composable
+fun MetroProgressDots(modifier: Modifier = Modifier) {
+    val accent = MaterialTheme.colorScheme.primary
+    val transition = rememberInfiniteTransition(label = "metro_dots")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1500, easing = LinearEasing), RepeatMode.Restart),
+        label = "metro_dots_phase",
+    )
+    Canvas(modifier = modifier.fillMaxWidth().height(6.dp)) {
+        val dot = 4.dp.toPx()
+        val w = size.width
+        for (i in 0 until 5) {
+            val t = ((phase - i * 0.08f) % 1f + 1f) % 1f
+            // Fast-in, slow-middle, fast-out WP curve
+            val eased = when {
+                t < 0.25f -> (t / 0.25f) * 0.35f
+                t < 0.75f -> 0.35f + ((t - 0.25f) / 0.5f) * 0.30f
+                else -> 0.65f + ((t - 0.75f) / 0.25f) * 0.35f
+            }
+            val x = eased * (w + dot * 2) - dot
+            if (x in -dot..w) {
+                drawRect(accent, Offset(x, (size.height - dot) / 2f), Size(dot, dot))
+            }
+        }
+    }
+}
+
+/**
+ * Authentic Windows Phone 8.1 full-width sharp 0.dp top toast banner in accent color.
+ */
+@Composable
+fun MetroSnackbar(data: SnackbarData) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(cs.primary)
+            .statusBarsPadding()
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = data.visuals.message,
+            fontFamily = MetroFont,
+            fontSize = 15.sp,
+            color = Color.White,
+            modifier = Modifier.weight(1f),
+        )
+        data.visuals.actionLabel?.let { action ->
+            Text(
+                text = action.uppercase(),
+                fontFamily = MetroFont,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp,
+                color = Color.White,
+                modifier = Modifier
+                    .clickable { data.performAction() }
+                    .padding(start = 14.dp),
             )
         }
     }

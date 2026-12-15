@@ -94,6 +94,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.layout.ContentScale
@@ -773,7 +774,7 @@ private fun MediaGridCell(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .clip(RoundedCornerShape(4.dp))
+                .clip(if (isMetro) RectangleShape else RoundedCornerShape(4.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainer)
                 .combinedClickable(onClick = onTap, onLongClick = onLongPress),
         ) {

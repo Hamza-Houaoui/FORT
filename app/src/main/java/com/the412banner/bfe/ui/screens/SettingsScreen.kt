@@ -96,6 +96,7 @@ import com.the412banner.bfe.ui.components.SectionLabel
 import com.the412banner.bfe.ui.theme.LookTransition
 import com.the412banner.bfe.ui.theme.MetroAccentPicker
 import com.the412banner.bfe.ui.theme.MetroPageHeader
+import com.the412banner.bfe.ui.theme.MetroToggle
 import com.the412banner.bfe.ui.theme.ThemeSettings
 import com.the412banner.bfe.ui.theme.UiStyle
 import com.the412banner.bfe.ui.theme.isMetro
@@ -230,7 +231,7 @@ private fun MainSettings(
             title = "Check for updates automatically",
             subtitle = "Looks for a new stable release when BFE opens, at most every 6 hours.",
             onClick = { auto = !auto; UpdateManager.setAutoCheck(context, auto) },
-            trailing = { Switch(checked = auto, onCheckedChange = { auto = it; UpdateManager.setAutoCheck(context, it) }) },
+            trailing = { SettingSwitch(checked = auto, onCheckedChange = { auto = it; UpdateManager.setAutoCheck(context, it) }) },
         )
         val last = UpdateManager.lastCheck(context)
         val status = when (val c = check) {
@@ -374,7 +375,7 @@ private fun MainSettings(
                 subtitle = if (aurora) "Tint the accent and the glass with colors from your wallpaper."
                     else "Use colors from your wallpaper instead of BFE blue.",
                 onClick = { change { ThemeSettings.setDynamic(context, !ThemeSettings.dynamicColor) } },
-                trailing = { Switch(checked = ThemeSettings.dynamicColor, onCheckedChange = { on -> change { ThemeSettings.setDynamic(context, on) } }) },
+                trailing = { SettingSwitch(checked = ThemeSettings.dynamicColor, onCheckedChange = { on -> change { ThemeSettings.setDynamic(context, on) } }) },
             )
         }
         // Screen rotation lock for every BFE screen (ScreenRotation.kt); the video player keeps its own.
@@ -499,7 +500,7 @@ private fun MainSettings(
             title = "Remember playback position",
             subtitle = "Offers “Resume from …” for videos and tracks longer than a minute. Off also forgets the saved spots.",
             onClick = { rememberPos = !rememberPos; MediaPrefs.setRememberPosition(context, rememberPos) },
-            trailing = { Switch(checked = rememberPos, onCheckedChange = { rememberPos = it; MediaPrefs.setRememberPosition(context, it) }) },
+            trailing = { SettingSwitch(checked = rememberPos, onCheckedChange = { rememberPos = it; MediaPrefs.setRememberPosition(context, it) }) },
         )
         var pip by remember { mutableStateOf(MediaPrefs.pipOnLeave(context)) }
         SettingRow(
@@ -507,14 +508,14 @@ private fun MainSettings(
             title = "Picture-in-picture when leaving",
             subtitle = "A playing video shrinks into a floating window on Home or Back instead of stopping.",
             onClick = { pip = !pip; MediaPrefs.setPipOnLeave(context, pip) },
-            trailing = { Switch(checked = pip, onCheckedChange = { pip = it; MediaPrefs.setPipOnLeave(context, it) }) },
+            trailing = { SettingSwitch(checked = pip, onCheckedChange = { pip = it; MediaPrefs.setPipOnLeave(context, it) }) },
         )
         SettingRow(
             icon = Icons.Filled.Cloud,
             title = "Thumbnails for network folders",
             subtitle = "Image previews in SMB, cloud and other remote folders. Camera photos use the small preview stored in the file; other images up to 30 MB are fetched once and kept in BFE's cache.",
             onClick = { RemoteThumbs.setEnabled(context, !RemoteThumbs.enabled) },
-            trailing = { Switch(checked = RemoteThumbs.enabled, onCheckedChange = { RemoteThumbs.setEnabled(context, it) }) },
+            trailing = { SettingSwitch(checked = RemoteThumbs.enabled, onCheckedChange = { RemoteThumbs.setEnabled(context, it) }) },
         )
 
         SettingsDivider()
@@ -531,7 +532,7 @@ private fun MainSettings(
             title = "Save error logs",
             subtitle = "When something fails, BFE adds a dated entry to Download/BFE to attach to a bug report. File names, accounts, addresses and passwords are left out.",
             onClick = { errorLog = !errorLog; ErrorLog.setEnabled(context, errorLog) },
-            trailing = { Switch(checked = errorLog, onCheckedChange = { errorLog = it; ErrorLog.setEnabled(context, it) }) },
+            trailing = { SettingSwitch(checked = errorLog, onCheckedChange = { errorLog = it; ErrorLog.setEnabled(context, it) }) },
         )
         var fullUnpackLog by remember { mutableStateOf(com.the412banner.bfe.util.FullUnpackLog.isEnabled(context)) }
         SettingRow(
@@ -541,7 +542,7 @@ private fun MainSettings(
                 "Unlike the error log it includes file and folder names, so check it before sharing.",
             onClick = { fullUnpackLog = !fullUnpackLog; com.the412banner.bfe.util.FullUnpackLog.setEnabled(context, fullUnpackLog) },
             trailing = {
-                Switch(checked = fullUnpackLog, onCheckedChange = { fullUnpackLog = it; com.the412banner.bfe.util.FullUnpackLog.setEnabled(context, it) })
+                SettingSwitch(checked = fullUnpackLog, onCheckedChange = { fullUnpackLog = it; com.the412banner.bfe.util.FullUnpackLog.setEnabled(context, it) })
             },
         )
 
@@ -762,4 +763,10 @@ private fun DefaultAppsPage() {
             ) { Text("Clear all defaults") }
         }
     }
+}
+
+@Composable
+private fun SettingSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    if (isMetro) MetroToggle(checked = checked, onCheckedChange = onCheckedChange)
+    else Switch(checked = checked, onCheckedChange = onCheckedChange)
 }

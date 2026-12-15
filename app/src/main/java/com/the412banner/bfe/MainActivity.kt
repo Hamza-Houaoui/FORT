@@ -72,7 +72,9 @@ import com.the412banner.bfe.util.AppSnackbar
 import com.the412banner.bfe.ui.theme.BfeTheme
 import com.the412banner.bfe.ui.theme.AuroraBackdrop
 import com.the412banner.bfe.ui.theme.LookTransitionOverlay
+import com.the412banner.bfe.ui.theme.MetroSnackbar
 import com.the412banner.bfe.ui.theme.isAurora
+import com.the412banner.bfe.ui.theme.isMetro
 import com.the412banner.bfe.ui.AuroraRouteHost
 import com.the412banner.bfe.ui.screens.home.AuroraWelcome
 import com.the412banner.bfe.ui.SettingsHost
@@ -251,6 +253,12 @@ private fun AppRoot(externalRequest: FmLocationRequest?) {
                 modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing)
                     .padding(bottom = if (overPill) 80.dp else 12.dp),
                 snackbar = { AuroraSnackbar(it) },
+            )
+        } else if (isMetro) {
+            SnackbarHost(
+                hostState = snackbarHost,
+                modifier = Modifier.align(Alignment.TopCenter),
+                snackbar = { MetroSnackbar(it) },
             )
         } else {
             SnackbarHost(
