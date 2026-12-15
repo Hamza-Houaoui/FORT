@@ -73,6 +73,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.RectangleShape
 import com.the412banner.bfe.ui.theme.MetroPageHeader
 import com.the412banner.bfe.ui.theme.MetroToggle
 import com.the412banner.bfe.ui.theme.isMetro
@@ -702,7 +703,7 @@ private fun sectionTitle() = MaterialTheme.typography.labelLarge.copy(
 private fun SectionCard(content: @Composable ColumnScope.() -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
+        shape = if (isMetro) RectangleShape else RoundedCornerShape(12.dp),
         colors = bfeCardColors(CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)),
         border = bfeCardBorder(BorderStroke(1.dp, MaterialTheme.colorScheme.outline)),
     ) {
@@ -714,7 +715,7 @@ private fun SectionCard(content: @Composable ColumnScope.() -> Unit) {
 private fun WarnCard(icon: ImageVector = Icons.Filled.Warning, content: @Composable ColumnScope.() -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
+        shape = if (isMetro) RectangleShape else RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f)),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
     ) {

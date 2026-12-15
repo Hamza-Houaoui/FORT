@@ -83,6 +83,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -519,7 +520,7 @@ private fun AppsTopBar(
 private fun SizeAccessBanner(onGrant: () -> Unit, showRoot: Boolean, onRoot: () -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-        shape = RoundedCornerShape(12.dp),
+        shape = if (isMetro) RectangleShape else RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
     ) {
@@ -660,7 +661,14 @@ private fun AppActionsSheet(
     val launchIntent = remember(app.packageName) { context.packageManager.getLaunchIntentForPackage(app.packageName) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    val metro = isMetro
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = if (metro) RectangleShape else androidx.compose.material3.BottomSheetDefaults.ExpandedShape,
+        containerColor = if (metro) MaterialTheme.colorScheme.surfaceContainerHigh else androidx.compose.material3.BottomSheetDefaults.ContainerColor,
+        dragHandle = if (metro) null else { { androidx.compose.material3.BottomSheetDefaults.DragHandle() } },
+    ) {
         Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AppIcon(app.packageName, 48)

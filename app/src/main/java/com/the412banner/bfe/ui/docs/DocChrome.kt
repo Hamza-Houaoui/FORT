@@ -56,6 +56,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import com.the412banner.bfe.ui.theme.MetroPageHeader
+import com.the412banner.bfe.ui.theme.isMetro
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -144,6 +146,10 @@ internal fun rememberReadingTheme(): ReadingTheme {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun DocTopBar(title: String, subtitle: String?, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit) {
+    if (isMetro) {
+        MetroPageHeader(title = title, subtitle = subtitle, onBack = onBack, actions = actions)
+        return
+    }
     TopAppBar(
         colors = bfeTopBarColors(TopAppBarDefaults.topAppBarColors()),
         navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },

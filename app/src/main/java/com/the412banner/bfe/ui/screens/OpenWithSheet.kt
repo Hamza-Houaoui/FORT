@@ -63,6 +63,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import com.the412banner.bfe.ui.theme.isMetro
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -251,7 +253,14 @@ internal fun OpenWithSheet(
         return
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    val metro = isMetro
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = if (metro) RectangleShape else androidx.compose.material3.BottomSheetDefaults.ExpandedShape,
+        containerColor = if (metro) MaterialTheme.colorScheme.surfaceContainerHigh else androidx.compose.material3.BottomSheetDefaults.ContainerColor,
+        dragHandle = if (metro) null else { { androidx.compose.material3.BottomSheetDefaults.DragHandle() } },
+    ) {
         LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = 84.dp),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
@@ -287,7 +296,7 @@ internal fun OpenWithSheet(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .clip(if (isMetro) RectangleShape else RoundedCornerShape(8.dp))
                                     .background(if (isDefault) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
                                     .clickable { runAction(a) }
                                     .padding(horizontal = 4.dp, vertical = 10.dp),
@@ -324,12 +333,12 @@ internal fun OpenWithSheet(
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(if (isMetro) RectangleShape else RoundedCornerShape(12.dp))
                             .clickable { runAction(t) }
                             .padding(vertical = 10.dp, horizontal = 4.dp),
                     ) {
                         Box(
-                            Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.secondaryContainer),
+                            Modifier.size(44.dp).clip(if (isMetro) RectangleShape else RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.secondaryContainer),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(t.icon, null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(24.dp))
@@ -406,7 +415,7 @@ internal fun OpenWithSheet(
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(if (isMetro) RectangleShape else RoundedCornerShape(12.dp))
                             .background(if (isDefault) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
                             .clickable { launch(app) }
                             .padding(vertical = 10.dp, horizontal = 4.dp),

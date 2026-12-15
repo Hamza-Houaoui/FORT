@@ -61,8 +61,10 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.the412banner.bfe.ui.components.GlassIconButton
+import com.the412banner.bfe.ui.theme.isMetro
 import com.the412banner.bfe.ui.components.ShimmerProgressBar
 import com.the412banner.bfe.ui.theme.BfeMotion
 import com.the412banner.bfe.ui.theme.GlassLevel
@@ -111,7 +113,7 @@ fun UnpackProgressPill(modifier: Modifier = Modifier) {
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 6.dp)
             .clickable { context.startActivity(UnpackArchiveActivity.intent(context, state.archivePath)) },
-        shape = RoundedCornerShape(14.dp),
+        shape = if (isMetro) RectangleShape else RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
     ) {
@@ -201,7 +203,7 @@ fun PackProgressPill(modifier: Modifier = Modifier) {
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 6.dp),
-        shape = RoundedCornerShape(14.dp),
+        shape = if (isMetro) RectangleShape else RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
     ) {
@@ -277,7 +279,7 @@ fun ApkJobPill(modifier: Modifier = Modifier) {
     if (!state.isRunning) return
     Card(
         modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-        shape = RoundedCornerShape(14.dp),
+        shape = if (isMetro) RectangleShape else RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
     ) {
@@ -332,7 +334,7 @@ fun ConvertProgressPill(modifier: Modifier = Modifier) {
     val probing = state.phase == ConvertPhase.PROBING
     Card(
         modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-        shape = RoundedCornerShape(14.dp),
+        shape = if (isMetro) RectangleShape else RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
     ) {
