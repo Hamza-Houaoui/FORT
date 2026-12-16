@@ -513,28 +513,61 @@ private class LocalSendHttpServer(
             suffix++
         }
 
+        val isChunked = session.headers["transfer-encoding"]?.contains("chunked", ignoreCase = true) == true
         val contentLen = session.headers["content-length"]?.toLongOrNull() ?: meta.size
+        val totalExpected = if (contentLen > 0L) contentLen else meta.size
         var received = 0L
+
+        fun updateProgress() {
+            LocalSendManager.update {
+                it.copy(
+                    activeTransfer = LsTransferProgress(
+                        fileName = dest.name,
+                        transferredBytes = received,
+                        totalBytes = totalExpected.coerceAtLeast(received),
+                        isReceiving = true,
+                        statusText = "Receiving from ${active.senderAlias}",
+                    ),
+                )
+            }
+        }
+
         return try {
             FileOutputStream(dest).use { out ->
                 val input = session.inputStream
                 val buf = ByteArray(64 * 1024)
-                while (contentLen <= 0L || received < contentLen) {
-                    val toRead = if (contentLen > 0L) minOf(buf.size.toLong(), contentLen - received).toInt() else buf.size
-                    val n = input.read(buf, 0, toRead)
-                    if (n <= 0) break
-                    out.write(buf, 0, n)
-                    received += n
-                    LocalSendManager.update {
-                        it.copy(
-                            activeTransfer = LsTransferProgress(
-                                fileName = dest.name,
-                                transferredBytes = received,
-                                totalBytes = contentLen.coerceAtLeast(received),
-                                isReceiving = true,
-                                statusText = "Receiving from ${active.senderAlias}",
-                            ),
-                        )
+                if (isChunked) {
+                    // NanoHTTPD does not decode Transfer-Encoding: chunked on session.inputStream.
+                    while (true) {
+                        val sizeLine = readAsciiLine(input) ?: break
+                        val sizeStr = sizeLine.substringBefore(';').trim()
+                        if (sizeStr.isEmpty()) continue
+                        val chunkSize = sizeStr.toLongOrNull(16)
+                            ?: throw java.io.IOException("Invalid chunk size: $sizeStr")
+                        if (chunkSize == 0L) {
+                            readAsciiLine(input)
+                            break
+                        }
+                        var remaining = chunkSize
+                        while (remaining > 0L) {
+                            val toRead = minOf(buf.size.toLong(), remaining).toInt()
+                            val n = input.read(buf, 0, toRead)
+                            if (n <= 0) throw java.io.EOFException("Unexpected EOF in chunk")
+                            out.write(buf, 0, n)
+                            received += n
+                            remaining -= n
+                            updateProgress()
+                        }
+                        readAsciiLine(input)
+                    }
+                } else {
+                    while (contentLen <= 0L || received < contentLen) {
+                        val toRead = if (contentLen > 0L) minOf(buf.size.toLong(), contentLen - received).toInt() else buf.size
+                        val n = input.read(buf, 0, toRead)
+                        if (n <= 0) break
+                        out.write(buf, 0, n)
+                        received += n
+                        updateProgress()
                     }
                 }
             }
@@ -555,6 +588,19 @@ private class LocalSendHttpServer(
             LocalSendManager.update { it.copy(activeTransfer = null) }
             newFixedLengthResponse(Response.Status.INTERNAL_ERROR, MIME_PLAINTEXT, e.message ?: "Write error")
         }
+    }
+
+    private fun readAsciiLine(input: java.io.InputStream): String? {
+        val sb = StringBuilder()
+        var any = false
+        while (true) {
+            val b = input.read()
+            if (b == -1) return if (any) sb.toString() else null
+            any = true
+            if (b == '\n'.code) break
+            if (b != '\r'.code) sb.append(b.toChar())
+        }
+        return sb.toString()
     }
 
     private fun readBodyString(session: IHTTPSession): String {
