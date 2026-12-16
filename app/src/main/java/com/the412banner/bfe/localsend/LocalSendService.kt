@@ -631,14 +631,24 @@ object LocalSendManager {
             ks.setKeyEntry("localsend", kp.private, pass, arrayOf(cert))
             runCatching { FileOutputStream(p12).use { ks.store(it, pass) } }
         }
-        val kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply { init(ks, pass) }
+        val privKey = ks.getKey("localsend", pass) as java.security.PrivateKey
+        val chain = ks.getCertificateChain("localsend").map { it as X509Certificate }.toTypedArray()
+        val forceKeyManager = object : javax.net.ssl.X509ExtendedKeyManager() {
+            override fun getClientAliases(keyType: String?, issuers: Array<out java.security.Principal>?): Array<String> = arrayOf("localsend")
+            override fun chooseClientAlias(keyType: Array<out String>?, issuers: Array<out java.security.Principal>?, socket: java.net.Socket?): String = "localsend"
+            override fun chooseEngineClientAlias(keyType: Array<out String>?, issuers: Array<out java.security.Principal>?, engine: javax.net.ssl.SSLEngine?): String = "localsend"
+            override fun getServerAliases(keyType: String?, issuers: Array<out java.security.Principal>?): Array<String> = arrayOf("localsend")
+            override fun chooseServerAlias(keyType: String?, issuers: Array<out java.security.Principal>?, socket: java.net.Socket?): String = "localsend"
+            override fun getCertificateChain(alias: String?): Array<X509Certificate> = chain
+            override fun getPrivateKey(alias: String?): java.security.PrivateKey = privKey
+        }
         val trustAll = arrayOf<TrustManager>(object : X509TrustManager {
             override fun checkClientTrusted(c: Array<X509Certificate>, a: String) = Unit
             override fun checkServerTrusted(c: Array<X509Certificate>, a: String) = Unit
             override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
         })
         return SSLContext.getInstance("TLS").apply {
-            init(kmf.keyManagers, trustAll, SecureRandom())
+            init(arrayOf<javax.net.ssl.KeyManager>(forceKeyManager), trustAll, SecureRandom())
         }.also { cachedSslContext = it }
     }
 
