@@ -287,6 +287,7 @@ private fun AppRoot(externalRequest: FmLocationRequest?, externalTab: Pair<Long,
     }
     UpdateHost()
     SecurityNoticeHost()
+    com.the412banner.bfe.ui.screens.home.LocalSendQuickPickerHost()
 }
 
 /**

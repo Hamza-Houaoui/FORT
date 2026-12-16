@@ -64,10 +64,104 @@ import com.the412banner.bfe.localsend.LocalSendManager
 import com.the412banner.bfe.localsend.LocalSendPrefs
 import com.the412banner.bfe.localsend.LsPeer
 import com.the412banner.bfe.ui.screens.FileManagerScreen
+import com.the412banner.bfe.ui.screens.OutlinedAlertDialog
 import com.the412banner.bfe.ui.theme.MetroFont
+import com.the412banner.bfe.ui.theme.MetroProgressDots
 import com.the412banner.bfe.ui.theme.MetroToggle
 import com.the412banner.bfe.util.AppSnackbar
 import java.io.File
+
+/** Global in-place LocalSend device-picker popup triggered from any Share menu across FORT. */
+object LocalSendQuickPicker {
+    internal val files = mutableStateOf<List<File>?>(null)
+    fun open(list: List<File>) {
+        val valid = list.filter { it.exists() && it.isFile }
+        if (valid.isNotEmpty()) files.value = valid
+    }
+    fun dismiss() { files.value = null }
+}
+
+@Composable
+internal fun LocalSendQuickPickerHost() {
+    val targets = LocalSendQuickPicker.files.value ?: return
+    LocalSendPickerDialog(files = targets, onDismiss = { LocalSendQuickPicker.dismiss() })
+}
+
+@Composable
+internal fun LocalSendPickerDialog(files: List<File>, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val cs = MaterialTheme.colorScheme
+    val snap by LocalSendManager.state.collectAsState()
+
+    LaunchedEffect(Unit) {
+        LocalSendManager.scanNow(context)
+    }
+
+    val titleText = if (files.size == 1) "Send ${files.first().name}" else "Send ${files.size} files"
+
+    OutlinedAlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Column {
+                Text(
+                    text = "LOCALSEND",
+                    fontFamily = MetroFont,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 11.sp,
+                    letterSpacing = 1.4.sp,
+                    color = cs.primary,
+                )
+                Text(
+                    text = titleText,
+                    fontFamily = MetroFont,
+                    fontSize = 20.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (snap.peers.isEmpty()) {
+                    MetroProgressDots()
+                    Text(
+                        text = "Searching Wi-Fi for LocalSend devices…",
+                        fontFamily = MetroFont,
+                        fontSize = 14.sp,
+                        color = cs.onSurfaceVariant,
+                    )
+                } else {
+                    Text(
+                        text = "Tap a device to send:",
+                        fontFamily = MetroFont,
+                        fontSize = 13.sp,
+                        color = cs.onSurfaceVariant,
+                    )
+                    snap.peers.forEach { peer ->
+                        LsPeerRow(peer = peer, hasOutbox = true) {
+                            onDismiss()
+                            AppSnackbar.show(context, "Sending to ${peer.alias}…")
+                            LocalSendManager.sendFiles(context, peer, files) { res ->
+                                res.fold(
+                                    onSuccess = { msg -> AppSnackbar.show(context, msg) },
+                                    onFailure = { err -> AppSnackbar.show(context, err.message ?: "Send failed") },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            LsMetroButton("rescan") {
+                LocalSendManager.scanNow(context)
+            }
+        },
+        dismissButton = {
+            LsMetroButton("cancel") { onDismiss() }
+        },
+    )
+}
 
 /**
  * Native Windows Phone Metro LocalSend v2.1 hub tab inside FORT:

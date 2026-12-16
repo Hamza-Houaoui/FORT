@@ -48,6 +48,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
@@ -3431,6 +3432,16 @@ fun BrowserPane(
                 if (!paneState.isArchive) add(SelAction("Move $arrow", Icons.Filled.ContentCut, any, SelTone.ACCENT) { crossPaneTransfer(cut = true) })
             }
             add(SelAction("Share", Icons.Filled.Share, entries.any { !it.isDir && it.id in selectedIds }) { shareFiles(picked()) })
+            add(
+                SelAction(
+                    "LocalSend",
+                    Icons.AutoMirrored.Filled.Send,
+                    entries.any { !it.isDir && it is Loc.FileLoc && it.id in selectedIds },
+                ) {
+                    val files = picked().mapNotNull { (it as? Loc.FileLoc)?.file }.filter { it.isFile }
+                    com.the412banner.bfe.ui.screens.home.LocalSendQuickPicker.open(files)
+                },
+            )
             // Compress / Convert work on files on this device; on a remote, copy them over first.
             if (!pickMode && !paneState.isArchive && currentLoc !is Loc.RemoteLoc) {
                 add(SelAction("Compress", Icons.Filled.Archive, any) { compressTargets = picked() })
@@ -4049,6 +4060,11 @@ internal fun FileContextMenuItems(
     }
     // ── Share / info ──
     if (!isDir) Item("Share", Icons.Filled.Share, action = onShare)
+    if (!isDir && fileLoc != null) {
+        Item("Send via LocalSend", Icons.AutoMirrored.Filled.Send) {
+            com.the412banner.bfe.ui.screens.home.LocalSendQuickPicker.open(listOf(fileLoc))
+        }
+    }
     val isRemote = file is Loc.RemoteLoc
     if (fileLoc != null || isRemote) Item("Properties", Icons.Filled.Info, action = onProperties)
     if (isDir && fileLoc != null) {

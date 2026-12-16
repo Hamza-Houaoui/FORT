@@ -45,6 +45,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
@@ -413,6 +414,9 @@ fun CategoryScreen(
                     })
                 }
                 add(SheetAction("Share", Icons.Filled.Share) { share(listOf(item)) })
+                add(SheetAction("Send via LocalSend", Icons.AutoMirrored.Filled.Send) {
+                    com.the412banner.bfe.ui.screens.home.LocalSendQuickPicker.open(listOf(item.file))
+                })
             }
         }
         OpenWithSheet(
@@ -503,6 +507,11 @@ fun CategoryScreen(
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                 ) {
                     OutlinedButton(enabled = sel.isNotEmpty(), onClick = { share(sel) }, contentPadding = pad) { Text("Share", fontSize = 12.sp) }
+                    OutlinedButton(
+                        enabled = sel.isNotEmpty(),
+                        onClick = { com.the412banner.bfe.ui.screens.home.LocalSendQuickPicker.open(sel.map { it.file }) },
+                        contentPadding = pad,
+                    ) { Text("LocalSend", fontSize = 12.sp) }
                     OutlinedButton(enabled = sel.isNotEmpty(), onClick = { pendingTransfer = PendingTransfer(sel, false) }, contentPadding = pad) { Text("Copy to…", fontSize = 12.sp) }
                     OutlinedButton(enabled = sel.isNotEmpty(), onClick = { pendingTransfer = PendingTransfer(sel, true) }, contentPadding = pad) { Text("Move to…", fontSize = 12.sp) }
                     OutlinedButton(
@@ -872,6 +881,9 @@ private fun MediaListRow(
                 Item("Open with…", Icons.Filled.OpenInNew, action = onOpenWith)
                 Item("Show in folder", Icons.Filled.FolderOpen, action = onShowInFolder)
                 Item("Share", Icons.Filled.Share, action = onShare)
+                Item("Send via LocalSend", Icons.AutoMirrored.Filled.Send) {
+                    com.the412banner.bfe.ui.screens.home.LocalSendQuickPicker.open(listOf(item.file))
+                }
                 MenuItemDivider()
                 Item("Copy to…", Icons.Filled.FileCopy, action = onCopy)
                 Item("Move to…", Icons.Filled.ContentCut, action = onMove)
