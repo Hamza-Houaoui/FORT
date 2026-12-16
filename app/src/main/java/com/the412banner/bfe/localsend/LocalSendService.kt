@@ -92,6 +92,16 @@ class LocalSendService : Service() {
                 scope.launch { sendMulticastAnnounce(announce = true) }
                 return START_STICKY
             }
+            ACTION_ACCEPT_INCOMING -> {
+                LocalSendManager.acceptIncoming()
+                cancelIncomingNotif()
+                return START_STICKY
+            }
+            ACTION_DECLINE_INCOMING -> {
+                LocalSendManager.declineIncoming()
+                cancelIncomingNotif()
+                return START_STICKY
+            }
             else -> {
                 LocalSendPrefs.setEnabled(this, true)
                 startForegroundCompat(buildOngoingNotif("Ready to receive on port ${LocalSendPrefs.DEFAULT_PORT}"))
@@ -252,6 +262,49 @@ class LocalSendService : Service() {
         runCatching { getSystemService(NotificationManager::class.java)?.notify(NOTIF_RECEIVED_ID, n) }
     }
 
+    internal fun notifyIncomingRequest(req: LsIncomingRequest) {
+        val totalSize = req.files.sumOf { it.size }
+        val summary = if (req.files.size == 1) {
+            val f = req.files.first()
+            f.preview?.take(80) ?: "${f.fileName} (${com.the412banner.bfe.core.StringUtils.formatBytes(totalSize)})"
+        } else {
+            "${req.files.size} files (${com.the412banner.bfe.core.StringUtils.formatBytes(totalSize)})"
+        }
+        val openIntent = PendingIntent.getActivity(
+            this, 3,
+            Intent(this, MainActivity::class.java)
+                .putExtra(MainActivity.EXTRA_OPEN_TAB, "localsend")
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val acceptIntent = PendingIntent.getService(
+            this, 4,
+            Intent(this, LocalSendService::class.java).setAction(ACTION_ACCEPT_INCOMING),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val declineIntent = PendingIntent.getService(
+            this, 5,
+            Intent(this, LocalSendService::class.java).setAction(ACTION_DECLINE_INCOMING),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val n = NotificationCompat.Builder(this, CHANNEL_INCOMING)
+            .setSmallIcon(R.drawable.ic_stat_server)
+            .setContentTitle("Incoming from ${req.senderAlias}")
+            .setContentText(summary)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setAutoCancel(true)
+            .setContentIntent(openIntent)
+            .addAction(0, "Accept", acceptIntent)
+            .addAction(0, "Decline", declineIntent)
+            .build()
+        runCatching { getSystemService(NotificationManager::class.java)?.notify(NOTIF_INCOMING_ID, n) }
+    }
+
+    internal fun cancelIncomingNotif() {
+        runCatching { getSystemService(NotificationManager::class.java)?.cancel(NOTIF_INCOMING_ID) }
+    }
+
     private fun ensureChannels() {
         val nm = getSystemService(NotificationManager::class.java) ?: return
         nm.createNotificationChannel(
@@ -261,6 +314,9 @@ class LocalSendService : Service() {
         )
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL_EVENTS, "LocalSend received files", NotificationManager.IMPORTANCE_DEFAULT),
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_INCOMING, "LocalSend incoming requests", NotificationManager.IMPORTANCE_HIGH),
         )
     }
 
@@ -291,11 +347,15 @@ class LocalSendService : Service() {
     companion object {
         const val CHANNEL_ID = "localsend_service"
         const val CHANNEL_EVENTS = "localsend_events"
+        const val CHANNEL_INCOMING = "localsend_incoming"
         const val NOTIF_ID = 4131
         const val NOTIF_RECEIVED_ID = 4132
+        const val NOTIF_INCOMING_ID = 4133
         const val ACTION_START = "com.the412banner.bfe.localsend.START"
         const val ACTION_STOP = "com.the412banner.bfe.localsend.STOP"
         const val ACTION_ANNOUNCE = "com.the412banner.bfe.localsend.ANNOUNCE"
+        const val ACTION_ACCEPT_INCOMING = "com.the412banner.bfe.localsend.ACCEPT_INCOMING"
+        const val ACTION_DECLINE_INCOMING = "com.the412banner.bfe.localsend.DECLINE_INCOMING"
 
         fun deviceInfoJson(alias: String, fingerprint: String, announce: Boolean? = null): JSONObject =
             JSONObject()
@@ -359,6 +419,7 @@ private class LocalSendHttpServer(
             uri == "/api/localsend/v2/cancel" && method == Method.POST -> {
                 val sid = session.parms["sessionId"]
                 if (sid != null) sessions.remove(sid)
+                service.cancelIncomingNotif()
                 LocalSendManager.update { it.copy(incomingRequest = null, activeTransfer = null) }
                 newFixedLengthResponse(Response.Status.OK, MIME_PLAINTEXT, "")
             }
@@ -392,7 +453,12 @@ private class LocalSendHttpServer(
         val accepted = if (LocalSendPrefs.autoAccept(service)) {
             true
         } else {
-            runBlocking { LocalSendManager.awaitIncomingDecision(req) }
+            service.notifyIncomingRequest(req)
+            try {
+                runBlocking { LocalSendManager.awaitIncomingDecision(req) }
+            } finally {
+                service.cancelIncomingNotif()
+            }
         }
         if (!accepted) {
             return newFixedLengthResponse(Response.Status.FORBIDDEN, MIME_PLAINTEXT, "Declined")

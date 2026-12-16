@@ -62,6 +62,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.the412banner.bfe.core.StringUtils
 import com.the412banner.bfe.localsend.LocalSendManager
 import com.the412banner.bfe.localsend.LocalSendPrefs
+import com.the412banner.bfe.localsend.LsIncomingRequest
 import com.the412banner.bfe.localsend.LsPeer
 import com.the412banner.bfe.ui.screens.FileManagerScreen
 import com.the412banner.bfe.ui.screens.OutlinedAlertDialog
@@ -83,8 +84,79 @@ object LocalSendQuickPicker {
 
 @Composable
 internal fun LocalSendQuickPickerHost() {
-    val targets = LocalSendQuickPicker.files.value ?: return
-    LocalSendPickerDialog(files = targets, onDismiss = { LocalSendQuickPicker.dismiss() })
+    val snap by LocalSendManager.state.collectAsState()
+    LocalSendQuickPicker.files.value?.let { targets ->
+        LocalSendPickerDialog(files = targets, onDismiss = { LocalSendQuickPicker.dismiss() })
+    }
+    snap.incomingRequest?.let { req ->
+        LocalSendIncomingDialog(req = req)
+    }
+}
+
+@Composable
+private fun LocalSendIncomingDialog(req: LsIncomingRequest) {
+    val cs = MaterialTheme.colorScheme
+    OutlinedAlertDialog(
+        onDismissRequest = {},
+        title = {
+            Column {
+                Text(
+                    text = "INCOMING FILE",
+                    fontFamily = MetroFont,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 11.sp,
+                    letterSpacing = 1.4.sp,
+                    color = cs.primary,
+                )
+                Text(
+                    text = "From ${req.senderAlias}",
+                    fontFamily = MetroFont,
+                    fontSize = 20.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = req.senderIp,
+                    fontFamily = MetroFont,
+                    fontSize = 12.sp,
+                    color = cs.onSurfaceVariant,
+                )
+                req.files.take(4).forEach { f ->
+                    val label = f.preview?.take(80) ?: "${f.fileName} (${StringUtils.formatBytes(f.size)})"
+                    Text(
+                        text = label,
+                        fontFamily = MetroFont,
+                        fontSize = 15.sp,
+                        color = cs.onBackground,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (req.files.size > 4) {
+                    Text(
+                        text = "+${req.files.size - 4} more",
+                        fontFamily = MetroFont,
+                        fontSize = 13.sp,
+                        color = cs.onSurfaceVariant,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            LsMetroButton("accept", accent = true) {
+                LocalSendManager.acceptIncoming()
+            }
+        },
+        dismissButton = {
+            LsMetroButton("decline", danger = true) {
+                LocalSendManager.declineIncoming()
+            }
+        },
+    )
 }
 
 @Composable
@@ -186,6 +258,7 @@ internal fun LocalSendTab(
     var pickingFile by remember { mutableStateOf(false) }
     var showSendText by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+    var quickSave by remember { mutableStateOf(LocalSendPrefs.autoAccept(context)) }
 
     val hasOutbox = snap.outboxFiles.isNotEmpty() || !snap.outboxText.isNullOrBlank()
 
@@ -284,6 +357,42 @@ internal fun LocalSendTab(
                         onClick = { showSettings = true },
                     )
                 }
+            }
+        }
+
+        // ── Quick Save (Auto-Accept) Toggle ──
+        item(key = "ls_quicksave") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        quickSave = !quickSave
+                        LocalSendPrefs.setAutoAccept(context, quickSave)
+                    }
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Quick Save",
+                        fontFamily = MetroFont,
+                        fontSize = 17.sp,
+                        color = cs.onBackground,
+                    )
+                    Text(
+                        text = "Auto-accept incoming files without asking",
+                        fontFamily = MetroFont,
+                        fontSize = 12.sp,
+                        color = cs.onSurfaceVariant,
+                    )
+                }
+                MetroToggle(
+                    checked = quickSave,
+                    onCheckedChange = {
+                        quickSave = it
+                        LocalSendPrefs.setAutoAccept(context, it)
+                    },
+                )
             }
         }
 
@@ -500,7 +609,10 @@ internal fun LocalSendTab(
     }
 
     if (showSettings) {
-        LsSettingsDialog(onDismiss = { showSettings = false })
+        LsSettingsDialog(onDismiss = {
+            quickSave = LocalSendPrefs.autoAccept(context)
+            showSettings = false
+        })
     }
 }
 
