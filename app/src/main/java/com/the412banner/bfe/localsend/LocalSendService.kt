@@ -34,20 +34,29 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.math.BigInteger
 import java.net.DatagramPacket
 import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.MulticastSocket
 import java.net.URL
 import java.net.URLEncoder
+import java.security.KeyPairGenerator
+import java.security.KeyStore
 import java.security.SecureRandom
 import java.security.cert.X509Certificate
+import java.util.Date
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManager
 import javax.net.ssl.X509TrustManager
+import org.bouncycastle.asn1.x500.X500Name
+import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter
+import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder
+import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
 
 /**
  * LocalSend v2.1 compatible ForegroundService:
@@ -592,7 +601,48 @@ object LocalSendManager {
         }
     }
 
-    private fun openPeerConnection(url: String, method: String, contentType: String? = null): HttpURLConnection {
+    @Volatile private var cachedSslContext: SSLContext? = null
+
+    @Synchronized
+    private fun getClientSslContext(ctx: Context): SSLContext {
+        cachedSslContext?.let { return it }
+        val pass = "localsend".toCharArray()
+        val p12 = File(ctx.applicationContext.filesDir, "localsend_client.p12")
+        val ks = KeyStore.getInstance("PKCS12")
+        val loaded = if (p12.exists()) {
+            runCatching { FileInputStream(p12).use { ks.load(it, pass) }; true }.getOrDefault(false)
+        } else false
+        if (!loaded) {
+            val kpg = KeyPairGenerator.getInstance("RSA").apply { initialize(2048, SecureRandom()) }
+            val kp = kpg.generateKeyPair()
+            val now = System.currentTimeMillis()
+            val subject = X500Name("CN=FORT LocalSend")
+            val builder = JcaX509v3CertificateBuilder(
+                subject,
+                BigInteger.valueOf(now),
+                Date(now - 86_400_000L),
+                Date(now + 10L * 365L * 86_400_000L),
+                subject,
+                kp.public,
+            )
+            val signer = JcaContentSignerBuilder("SHA256withRSA").build(kp.private)
+            val cert = JcaX509CertificateConverter().getCertificate(builder.build(signer))
+            ks.load(null, null)
+            ks.setKeyEntry("localsend", kp.private, pass, arrayOf(cert))
+            runCatching { FileOutputStream(p12).use { ks.store(it, pass) } }
+        }
+        val kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply { init(ks, pass) }
+        val trustAll = arrayOf<TrustManager>(object : X509TrustManager {
+            override fun checkClientTrusted(c: Array<X509Certificate>, a: String) = Unit
+            override fun checkServerTrusted(c: Array<X509Certificate>, a: String) = Unit
+            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+        })
+        return SSLContext.getInstance("TLS").apply {
+            init(kmf.keyManagers, trustAll, SecureRandom())
+        }.also { cachedSslContext = it }
+    }
+
+    private fun openPeerConnection(ctx: Context, url: String, method: String, contentType: String? = null): HttpURLConnection {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = method
             connectTimeout = 8000
@@ -602,15 +652,9 @@ object LocalSendManager {
                 setRequestProperty("Content-Type", contentType)
             }
         }
-        // Official LocalSend desktop peers use self-signed HTTPS certs on LAN; trust LAN peer TLS.
+        // Official LocalSend v2.1 HTTPS peers require mTLS (client presents a self-signed X.509 cert).
         if (conn is HttpsURLConnection) {
-            val trustAll = arrayOf<TrustManager>(object : X509TrustManager {
-                override fun checkClientTrusted(c: Array<X509Certificate>, a: String) = Unit
-                override fun checkServerTrusted(c: Array<X509Certificate>, a: String) = Unit
-                override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
-            })
-            val sc = SSLContext.getInstance("TLS").apply { init(null, trustAll, SecureRandom()) }
-            conn.sslSocketFactory = sc.socketFactory
+            conn.sslSocketFactory = getClientSslContext(ctx).socketFactory
             conn.hostnameVerifier = javax.net.ssl.HostnameVerifier { _, _ -> true }
         }
         return conn
@@ -628,7 +672,7 @@ object LocalSendManager {
             .put("preview", text)
         val payload = JSONObject().put("info", info).put("files", JSONObject().put(id, fileObj))
 
-        val conn = openPeerConnection("$base/api/localsend/v2/prepare-upload", "POST", "application/json; charset=utf-8")
+        val conn = openPeerConnection(ctx, "$base/api/localsend/v2/prepare-upload", "POST", "application/json; charset=utf-8")
         try {
             conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
             val code = conn.responseCode
@@ -670,7 +714,7 @@ object LocalSendManager {
                 ),
             )
         }
-        val prepConn = openPeerConnection("$base/api/localsend/v2/prepare-upload", "POST", "application/json; charset=utf-8")
+        val prepConn = openPeerConnection(ctx, "$base/api/localsend/v2/prepare-upload", "POST", "application/json; charset=utf-8")
         val prepResp = try {
             prepConn.outputStream.use { it.write(prepBody.toString().toByteArray(Charsets.UTF_8)) }
             val code = prepConn.responseCode
@@ -687,7 +731,7 @@ object LocalSendManager {
             val token = tokensObj.optString(id)
             if (token.isBlank()) return@forEach
             val upUrl = "$base/api/localsend/v2/upload?sessionId=${URLEncoder.encode(sessionId, "UTF-8")}&fileId=${URLEncoder.encode(id, "UTF-8")}&token=${URLEncoder.encode(token, "UTF-8")}"
-            val upConn = openPeerConnection(upUrl, "POST", "application/octet-stream").apply {
+            val upConn = openPeerConnection(ctx, upUrl, "POST", "application/octet-stream").apply {
                 setFixedLengthStreamingMode(file.length())
             }
             try {
