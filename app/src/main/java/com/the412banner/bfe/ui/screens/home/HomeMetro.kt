@@ -86,7 +86,15 @@ import kotlinx.coroutines.launch
 import java.io.File
 import kotlin.math.roundToInt
 
-private val METRO_PIVOTS = listOf("storage", "library", "connect", "syncthing", "tailscale", "storage sense", "time", "battery", "network")
+private val METRO_PIVOTS = listOf("storage", "library", "connect", "syncthing", "tailscale", "localsend", "storage sense", "time", "battery", "network")
+
+/** Allows external intents (e.g. LocalSendShareActivity) to jump straight to a Metro Pivot tab. */
+object HomeMetroNav {
+    private val _target = kotlinx.coroutines.flow.MutableStateFlow<Pair<Long, String>?>(null)
+    val target: kotlinx.coroutines.flow.StateFlow<Pair<Long, String>?> = _target
+    fun requestTab(name: String) { _target.value = System.nanoTime() to name }
+    fun clear() { _target.value = null }
+}
 
 /**
  * Windows Phone 8 / 8.1 Metro Pivot Hub Home screen for FORT:
@@ -146,6 +154,13 @@ internal fun MetroHome(
 
     // Track each pivot tab's (x, width) in px inside the horizontal row for the live sliding underline.
     val tabBounds = remember { mutableStateListOf<Pair<Float, Float>>().apply { repeat(METRO_PIVOTS.size) { add(0f to 0f) } } }
+    val navReq by HomeMetroNav.target.collectAsState()
+    LaunchedEffect(navReq) {
+        val tabName = navReq?.second ?: return@LaunchedEffect
+        val idx = METRO_PIVOTS.indexOf(tabName)
+        if (idx >= 0) pager.animateScrollToPage(idx)
+        HomeMetroNav.clear()
+    }
     LaunchedEffect(pager.currentPage, tabBounds.toList()) {
         val (x, _) = tabBounds.getOrNull(pager.currentPage) ?: return@LaunchedEffect
         val padPx = with(density) { 20.dp.toPx() }
@@ -264,10 +279,11 @@ internal fun MetroHome(
                 when (page) {
                     3 -> SyncthingTab(onOpenFolder = onOpenFolder)
                     4 -> TailscaleTab()
-                    5 -> StorageSensePage(refreshTick = senseRefreshTick)
-                    6 -> TimeSensePage(refreshTick = senseRefreshTick)
-                    7 -> BatterySensePage(refreshTick = senseRefreshTick)
-                    8 -> NetworkSensePage(refreshTick = senseRefreshTick)
+                    5 -> LocalSendTab(onOpenFolder = onOpenFolder)
+                    6 -> StorageSensePage(refreshTick = senseRefreshTick)
+                    7 -> TimeSensePage(refreshTick = senseRefreshTick)
+                    8 -> BatterySensePage(refreshTick = senseRefreshTick)
+                    9 -> NetworkSensePage(refreshTick = senseRefreshTick)
                     else -> LazyColumn(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 18.dp),

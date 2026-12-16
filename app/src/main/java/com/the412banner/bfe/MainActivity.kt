@@ -100,6 +100,7 @@ class MainActivity : ComponentActivity() {
 
     /** A folder asked for by an incoming intent; each one is a new request object. */
     private val openPathRequest = mutableStateOf<FmLocationRequest?>(null)
+    private val openTabRequest = mutableStateOf<Pair<Long, String>?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -107,13 +108,16 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) {
             UpdateManager.checkOnLaunch(this)
             openPathRequest.value = folderRequestFrom(intent)
+            intent?.getStringExtra(EXTRA_OPEN_TAB)?.let { tab ->
+                openTabRequest.value = System.nanoTime() to tab
+            }
             // "Access from network": start the servers the user chose to start with BFE (no-op otherwise).
             ServerService.startOnLaunch(this)
         }
         setContent {
             BfeTheme(edgeToEdge = true) {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    AppRoot(openPathRequest.value)
+                    AppRoot(openPathRequest.value, openTabRequest.value)
                 }
             }
         }
@@ -123,11 +127,16 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         folderRequestFrom(intent)?.let { openPathRequest.value = it }
+        intent.getStringExtra(EXTRA_OPEN_TAB)?.let { tab ->
+            openTabRequest.value = System.nanoTime() to tab
+        }
     }
 
     companion object {
         /** String extra: an absolute path of a folder to open in the file manager instead of Home. */
         const val EXTRA_OPEN_PATH = "com.the412banner.bfe.extra.OPEN_PATH"
+        /** String extra: a Windows Phone Pivot tab name (e.g. "localsend") to open on Home. */
+        const val EXTRA_OPEN_TAB = "com.the412banner.bfe.extra.OPEN_TAB"
 
         private fun folderRequestFrom(intent: Intent?): FmLocationRequest? {
             val path = intent?.getStringExtra(EXTRA_OPEN_PATH) ?: return null
@@ -138,7 +147,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun AppRoot(externalRequest: FmLocationRequest?) {
+private fun AppRoot(externalRequest: FmLocationRequest?, externalTab: Pair<Long, String>? = null) {
     val context = LocalContext.current
     var showSettings by rememberSaveable { mutableStateOf(false) }
     // Top-level screen. BFE opens on Home unless Settings → Start on says "Last folder" (or an
@@ -156,6 +165,13 @@ private fun AppRoot(externalRequest: FmLocationRequest?) {
     val openFiles: (FmLocationRequest?) -> Unit = { req -> if (req != null) fmRequest = req; route = AppRoute.FILES }
     LaunchedEffect(externalRequest) {
         if (externalRequest != null) { showSettings = false; openFiles(externalRequest) }
+    }
+    LaunchedEffect(externalTab) {
+        if (externalTab != null) {
+            showSettings = false
+            route = AppRoute.HOME
+            com.the412banner.bfe.ui.screens.home.HomeMetroNav.requestTab(externalTab.second)
+        }
     }
     val snackbarHost = remember { SnackbarHostState() }
     // App-wide messages (AppSnackbar) land here while the screen is visible; when BFE is in the

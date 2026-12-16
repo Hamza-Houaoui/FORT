@@ -754,6 +754,39 @@
             </intent-filter>
         </service>
 
+        <!-- Embedded LocalSend v2.1 background receiver + cross-app share bridge. -->
+        <service
+            android:name="com.the412banner.bfe.localsend.LocalSendService"
+            android:foregroundServiceType="dataSync"
+            android:exported="false" />
+        <activity
+            android:name="com.the412banner.bfe.localsend.LocalSendShareActivity"
+            android:label="FORT LocalSend"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="com.the412banner.bfe.action.LOCALSEND_SHARE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="com.the412banner.bfe.action.LOCALSEND_SHARE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
+
         <!-- "Return to BFE" on the page rclone shows after a browser sign-in (bfe-auth://done):
              only brings BFE's task back to the front. -->
         <activity

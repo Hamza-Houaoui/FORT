@@ -1,0 +1,726 @@
+package com.the412banner.bfe.localsend
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.net.wifi.WifiManager
+import android.os.Build
+import android.os.IBinder
+import androidx.core.app.NotificationCompat
+import com.the412banner.bfe.MainActivity
+import com.the412banner.bfe.R
+import com.the412banner.bfe.server.LanAddresses
+import fi.iki.elonen.NanoHTTPD
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONObject
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.net.DatagramPacket
+import java.net.HttpURLConnection
+import java.net.InetAddress
+import java.net.MulticastSocket
+import java.net.URL
+import java.net.URLEncoder
+import java.security.SecureRandom
+import java.security.cert.X509Certificate
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManager
+import javax.net.ssl.X509TrustManager
+
+/**
+ * LocalSend v2.1 compatible ForegroundService:
+ *  - UDP multicast discovery on 224.0.0.167:53317 (works with official LocalSend on PC/Mac/Linux/iOS/Android)
+ *  - NanoHTTPD HTTP receive server on port 53317 (/api/localsend/v2/{info,register,prepare-upload,upload,cancel})
+ *  - Saves received files directly into Downloads/LocalSend/ and notifies in background
+ */
+class LocalSendService : Service() {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var multicastJob: Job? = null
+    private var multicastSocket: MulticastSocket? = null
+    private var multicastLock: WifiManager.MulticastLock? = null
+    private var httpServer: LocalSendHttpServer? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        ensureChannels()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_STOP -> {
+                LocalSendPrefs.setEnabled(this, false)
+                stopAll()
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_ANNOUNCE -> {
+                scope.launch { sendMulticastAnnounce(announce = true) }
+                return START_STICKY
+            }
+            else -> {
+                LocalSendPrefs.setEnabled(this, true)
+                startForegroundCompat(buildOngoingNotif("Ready to receive on port ${LocalSendPrefs.DEFAULT_PORT}"))
+                startEngine()
+                return START_STICKY
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        stopAll()
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    private fun startForegroundCompat(notification: Notification) {
+        if (Build.VERSION.SDK_INT >= 29) {
+            startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        } else {
+            startForeground(NOTIF_ID, notification)
+        }
+    }
+
+    @Synchronized
+    private fun startEngine() {
+        if (httpServer != null) {
+            scope.launch { sendMulticastAnnounce(announce = true) }
+            return
+        }
+        val alias = LocalSendPrefs.alias(this)
+        val fp = LocalSendPrefs.fingerprint(this)
+        val ip = LanAddresses.detect(this).firstOrNull()?.ip.orEmpty()
+
+        val srv = LocalSendHttpServer(this, alias, fp)
+        val started = runCatching { srv.start(NanoHTTPD.SOCKET_READ_TIMEOUT, false); true }.getOrDefault(false)
+        if (!started) {
+            LocalSendManager.update {
+                it.copy(running = false, statusMessage = "Port ${LocalSendPrefs.DEFAULT_PORT} busy")
+            }
+            return
+        }
+        httpServer = srv
+
+        val wm = applicationContext.getSystemService(WifiManager::class.java)
+        multicastLock = wm?.createMulticastLock("FORT:LocalSend")?.apply {
+            setReferenceCounted(false)
+            runCatching { acquire() }
+        }
+
+        LocalSendManager.update {
+            it.copy(
+                running = true,
+                alias = alias,
+                localIp = ip,
+                statusMessage = if (ip.isNotBlank()) "Listening on $ip:${LocalSendPrefs.DEFAULT_PORT}" else "Listening on :${LocalSendPrefs.DEFAULT_PORT}",
+            )
+        }
+
+        multicastJob = scope.launch {
+            runMulticastLoop(fp)
+        }
+    }
+
+    private suspend fun runMulticastLoop(myFingerprint: String) {
+        val group = InetAddress.getByName(LocalSendPrefs.MULTICAST_GROUP)
+        val sock = runCatching {
+            MulticastSocket(LocalSendPrefs.DEFAULT_PORT).apply {
+                reuseAddress = true
+                timeToLive = 4
+                joinGroup(group)
+            }
+        }.getOrNull() ?: return
+        multicastSocket = sock
+
+        // Announce ourselves right away & periodically refresh IP/announce.
+        scope.launch {
+            sendMulticastAnnounce(announce = true)
+            delay(1500L)
+            sendMulticastAnnounce(announce = true)
+            while (isActive && httpServer != null) {
+                delay(15_000L)
+                val ip = LanAddresses.detect(this@LocalSendService).firstOrNull()?.ip.orEmpty()
+                LocalSendManager.pruneStalePeers(ip)
+                sendMulticastAnnounce(announce = false)
+            }
+        }
+
+        val buf = ByteArray(8192)
+        while (scope.isActive && !sock.isClosed) {
+            val packet = DatagramPacket(buf, buf.size)
+            val ok = runCatching { sock.receive(packet); true }.getOrDefault(false)
+            if (!ok) break
+            val msg = String(packet.data, 0, packet.length, Charsets.UTF_8)
+            val senderIp = packet.address?.hostAddress.orEmpty()
+            runCatching {
+                val obj = JSONObject(msg)
+                val fp = obj.optString("fingerprint")
+                if (fp.isBlank() || fp == myFingerprint) return@runCatching
+                val peer = LsPeer(
+                    fingerprint = fp,
+                    alias = obj.optString("alias").ifBlank { senderIp },
+                    deviceModel = obj.optString("deviceModel"),
+                    deviceType = obj.optString("deviceType", "desktop"),
+                    ip = senderIp,
+                    port = obj.optInt("port", LocalSendPrefs.DEFAULT_PORT),
+                    protocol = obj.optString("protocol", "http"),
+                    lastSeenMs = System.currentTimeMillis(),
+                )
+                LocalSendManager.upsertPeer(peer)
+                if (obj.optBoolean("announce", false)) {
+                    sendMulticastAnnounce(announce = false)
+                }
+            }
+        }
+    }
+
+    private fun sendMulticastAnnounce(announce: Boolean) {
+        runCatching {
+            val payload = deviceInfoJson(
+                alias = LocalSendPrefs.alias(this),
+                fingerprint = LocalSendPrefs.fingerprint(this),
+                announce = announce,
+            ).toString().toByteArray(Charsets.UTF_8)
+            val group = InetAddress.getByName(LocalSendPrefs.MULTICAST_GROUP)
+            val pkt = DatagramPacket(payload, payload.size, group, LocalSendPrefs.DEFAULT_PORT)
+            multicastSocket?.send(pkt)
+        }
+    }
+
+    private fun stopAll() {
+        multicastJob?.cancel()
+        runCatching { multicastSocket?.close() }
+        multicastSocket = null
+        runCatching { if (multicastLock?.isHeld == true) multicastLock?.release() }
+        multicastLock = null
+        runCatching { httpServer?.stop() }
+        httpServer = null
+        LocalSendManager.update {
+            it.copy(running = false, incomingRequest = null, activeTransfer = null, statusMessage = "Stopped")
+        }
+    }
+
+    internal fun notifyReceived(sender: String, summary: String) {
+        val openIntent = PendingIntent.getActivity(
+            this, 2,
+            Intent(this, MainActivity::class.java)
+                .putExtra(MainActivity.EXTRA_OPEN_TAB, "localsend")
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val n = NotificationCompat.Builder(this, CHANNEL_EVENTS)
+            .setSmallIcon(R.drawable.ic_stat_server)
+            .setContentTitle("Received from $sender")
+            .setContentText(summary)
+            .setAutoCancel(true)
+            .setContentIntent(openIntent)
+            .build()
+        runCatching { getSystemService(NotificationManager::class.java)?.notify(NOTIF_RECEIVED_ID, n) }
+    }
+
+    private fun ensureChannels() {
+        val nm = getSystemService(NotificationManager::class.java) ?: return
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, "LocalSend background receiver", NotificationManager.IMPORTANCE_LOW).apply {
+                setShowBadge(false)
+            },
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_EVENTS, "LocalSend received files", NotificationManager.IMPORTANCE_DEFAULT),
+        )
+    }
+
+    private fun buildOngoingNotif(text: String): Notification {
+        val openIntent = PendingIntent.getActivity(
+            this, 0,
+            Intent(this, MainActivity::class.java)
+                .putExtra(MainActivity.EXTRA_OPEN_TAB, "localsend")
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val stopIntent = PendingIntent.getService(
+            this, 1,
+            Intent(this, LocalSendService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_server)
+            .setContentTitle("FORT LocalSend")
+            .setContentText(text)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(openIntent)
+            .addAction(0, "Stop", stopIntent)
+            .build()
+    }
+
+    companion object {
+        const val CHANNEL_ID = "localsend_service"
+        const val CHANNEL_EVENTS = "localsend_events"
+        const val NOTIF_ID = 4131
+        const val NOTIF_RECEIVED_ID = 4132
+        const val ACTION_START = "com.the412banner.bfe.localsend.START"
+        const val ACTION_STOP = "com.the412banner.bfe.localsend.STOP"
+        const val ACTION_ANNOUNCE = "com.the412banner.bfe.localsend.ANNOUNCE"
+
+        fun deviceInfoJson(alias: String, fingerprint: String, announce: Boolean? = null): JSONObject =
+            JSONObject()
+                .put("alias", alias)
+                .put("version", LocalSendPrefs.PROTOCOL_VERSION)
+                .put("deviceModel", Build.MODEL ?: "Android")
+                .put("deviceType", "mobile")
+                .put("fingerprint", fingerprint)
+                .put("port", LocalSendPrefs.DEFAULT_PORT)
+                .put("protocol", "http")
+                .put("download", false)
+                .apply { if (announce != null) put("announce", announce) }
+    }
+}
+
+private class LocalSendHttpServer(
+    private val service: LocalSendService,
+    private val alias: String,
+    private val fingerprint: String,
+) : NanoHTTPD(LocalSendPrefs.DEFAULT_PORT) {
+
+    private data class ActiveSession(
+        val sessionId: String,
+        val senderAlias: String,
+        val files: Map<String, LsFileMeta>,
+        val tokens: Map<String, String>,
+    )
+
+    private val sessions = ConcurrentHashMap<String, ActiveSession>()
+
+    override fun serve(session: IHTTPSession): Response {
+        val uri = session.uri
+        val method = session.method
+        return when {
+            uri == "/api/localsend/v2/info" && method == Method.GET -> {
+                jsonResponse(Response.Status.OK, LocalSendService.deviceInfoJson(alias, fingerprint))
+            }
+            uri == "/api/localsend/v2/register" && method == Method.POST -> {
+                val body = readBodyString(session)
+                runCatching {
+                    val obj = JSONObject(body)
+                    val fp = obj.optString("fingerprint")
+                    if (fp.isNotBlank() && fp != fingerprint) {
+                        LocalSendManager.upsertPeer(
+                            LsPeer(
+                                fingerprint = fp,
+                                alias = obj.optString("alias").ifBlank { session.remoteIpAddress },
+                                deviceModel = obj.optString("deviceModel"),
+                                deviceType = obj.optString("deviceType", "desktop"),
+                                ip = session.remoteIpAddress,
+                                port = obj.optInt("port", LocalSendPrefs.DEFAULT_PORT),
+                                protocol = obj.optString("protocol", "http"),
+                            ),
+                        )
+                    }
+                }
+                jsonResponse(Response.Status.OK, LocalSendService.deviceInfoJson(alias, fingerprint))
+            }
+            uri == "/api/localsend/v2/prepare-upload" && method == Method.POST -> handlePrepareUpload(session)
+            uri == "/api/localsend/v2/upload" && method == Method.POST -> handleUpload(session)
+            uri == "/api/localsend/v2/cancel" && method == Method.POST -> {
+                val sid = session.parms["sessionId"]
+                if (sid != null) sessions.remove(sid)
+                LocalSendManager.update { it.copy(incomingRequest = null, activeTransfer = null) }
+                newFixedLengthResponse(Response.Status.OK, MIME_PLAINTEXT, "")
+            }
+            else -> newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "Not found")
+        }
+    }
+
+    private fun handlePrepareUpload(session: IHTTPSession): Response {
+        val body = readBodyString(session)
+        val obj = runCatching { JSONObject(body) }.getOrNull()
+            ?: return newFixedLengthResponse(Response.Status.BAD_REQUEST, MIME_PLAINTEXT, "Invalid JSON")
+        val info = obj.optJSONObject("info")
+        val senderAlias = info?.optString("alias").orEmpty().ifBlank { session.remoteIpAddress }
+        val filesObj = obj.optJSONObject("files")
+            ?: return newFixedLengthResponse(Response.Status.BAD_REQUEST, MIME_PLAINTEXT, "No files")
+
+        val filesMap = LinkedHashMap<String, LsFileMeta>()
+        filesObj.keys().forEach { id ->
+            val f = filesObj.optJSONObject(id) ?: return@forEach
+            filesMap[id] = LsFileMeta(
+                id = id,
+                fileName = f.optString("fileName").ifBlank { "file_$id" },
+                size = f.optLong("size", 0L),
+                fileType = f.optString("fileType", "application/octet-stream"),
+                preview = f.optString("preview").takeIf { it.isNotBlank() },
+            )
+        }
+        val sessionId = UUID.randomUUID().toString()
+        val req = LsIncomingRequest(sessionId, senderAlias, session.remoteIpAddress, filesMap.values.toList())
+
+        val accepted = if (LocalSendPrefs.autoAccept(service)) {
+            true
+        } else {
+            runBlocking { LocalSendManager.awaitIncomingDecision(req) }
+        }
+        if (!accepted) {
+            return newFixedLengthResponse(Response.Status.FORBIDDEN, MIME_PLAINTEXT, "Declined")
+        }
+
+        // If all items are pure text messages with preview, record immediately and return 204 No Content per LocalSend spec.
+        val allText = filesMap.values.isNotEmpty() && filesMap.values.all { it.fileType == "text/plain" && !it.preview.isNullOrBlank() }
+        if (allText) {
+            filesMap.values.forEach { f ->
+                LocalSendManager.addReceived(
+                    LsReceivedItem(
+                        name = f.fileName,
+                        path = null,
+                        textContent = f.preview,
+                        size = f.size,
+                        senderAlias = senderAlias,
+                    ),
+                )
+            }
+            service.notifyReceived(senderAlias, filesMap.values.first().preview.orEmpty().take(80))
+            return newFixedLengthResponse(Response.Status.NO_CONTENT, MIME_PLAINTEXT, "")
+        }
+
+        val tokens = HashMap<String, String>()
+        val filesResp = JSONObject()
+        filesMap.keys.forEach { id ->
+            val tok = UUID.randomUUID().toString()
+            tokens[id] = tok
+            filesResp.put(id, tok)
+        }
+        sessions[sessionId] = ActiveSession(sessionId, senderAlias, filesMap, tokens)
+        val respJson = JSONObject().put("sessionId", sessionId).put("files", filesResp)
+        return jsonResponse(Response.Status.OK, respJson)
+    }
+
+    private fun handleUpload(session: IHTTPSession): Response {
+        val sid = session.parms["sessionId"] ?: return newFixedLengthResponse(Response.Status.BAD_REQUEST, MIME_PLAINTEXT, "Missing sessionId")
+        val fid = session.parms["fileId"] ?: return newFixedLengthResponse(Response.Status.BAD_REQUEST, MIME_PLAINTEXT, "Missing fileId")
+        val tok = session.parms["token"] ?: return newFixedLengthResponse(Response.Status.BAD_REQUEST, MIME_PLAINTEXT, "Missing token")
+        val active = sessions[sid] ?: return newFixedLengthResponse(Response.Status.FORBIDDEN, MIME_PLAINTEXT, "Unknown session")
+        if (active.tokens[fid] != tok) return newFixedLengthResponse(Response.Status.FORBIDDEN, MIME_PLAINTEXT, "Bad token")
+        val meta = active.files[fid] ?: return newFixedLengthResponse(Response.Status.BAD_REQUEST, MIME_PLAINTEXT, "Unknown fileId")
+
+        val destDir = LocalSendPrefs.saveDir()
+        val safeName = meta.fileName.replace(Regex("[/\\\\:*?\"<>|]"), "_")
+        var dest = File(destDir, safeName)
+        var suffix = 1
+        while (dest.exists()) {
+            val dot = safeName.lastIndexOf('.')
+            val candidate = if (dot > 0) "${safeName.substring(0, dot)} ($suffix)${safeName.substring(dot)}" else "$safeName ($suffix)"
+            dest = File(destDir, candidate)
+            suffix++
+        }
+
+        val contentLen = session.headers["content-length"]?.toLongOrNull() ?: meta.size
+        var received = 0L
+        return try {
+            FileOutputStream(dest).use { out ->
+                val input = session.inputStream
+                val buf = ByteArray(64 * 1024)
+                while (contentLen <= 0L || received < contentLen) {
+                    val toRead = if (contentLen > 0L) minOf(buf.size.toLong(), contentLen - received).toInt() else buf.size
+                    val n = input.read(buf, 0, toRead)
+                    if (n <= 0) break
+                    out.write(buf, 0, n)
+                    received += n
+                    LocalSendManager.update {
+                        it.copy(
+                            activeTransfer = LsTransferProgress(
+                                fileName = dest.name,
+                                transferredBytes = received,
+                                totalBytes = contentLen.coerceAtLeast(received),
+                                isReceiving = true,
+                                statusText = "Receiving from ${active.senderAlias}",
+                            ),
+                        )
+                    }
+                }
+            }
+            LocalSendManager.update { it.copy(activeTransfer = null) }
+            LocalSendManager.addReceived(
+                LsReceivedItem(
+                    name = dest.name,
+                    path = dest.absolutePath,
+                    textContent = null,
+                    size = received,
+                    senderAlias = active.senderAlias,
+                ),
+            )
+            service.notifyReceived(active.senderAlias, dest.name)
+            newFixedLengthResponse(Response.Status.OK, MIME_PLAINTEXT, "")
+        } catch (e: Exception) {
+            runCatching { dest.delete() }
+            LocalSendManager.update { it.copy(activeTransfer = null) }
+            newFixedLengthResponse(Response.Status.INTERNAL_ERROR, MIME_PLAINTEXT, e.message ?: "Write error")
+        }
+    }
+
+    private fun readBodyString(session: IHTTPSession): String {
+        val len = session.headers["content-length"]?.toIntOrNull() ?: 0
+        if (len <= 0) return ""
+        val buf = ByteArray(len)
+        var off = 0
+        val input = session.inputStream
+        while (off < len) {
+            val n = input.read(buf, off, len - off)
+            if (n <= 0) break
+            off += n
+        }
+        return String(buf, 0, off, Charsets.UTF_8)
+    }
+
+    private fun jsonResponse(status: Response.Status, obj: JSONObject): Response =
+        newFixedLengthResponse(status, "application/json", obj.toString())
+}
+
+/** Singleton facade for LocalSend UI, sending files/text, and cross-app outbox queue. */
+object LocalSendManager {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val _state = MutableStateFlow(LsSnapshot())
+    val state: StateFlow<LsSnapshot> = _state.asStateFlow()
+
+    @Volatile private var pendingDecision: CompletableDeferred<Boolean>? = null
+
+    internal fun update(transform: (LsSnapshot) -> LsSnapshot) {
+        _state.value = transform(_state.value)
+    }
+
+    internal fun upsertPeer(peer: LsPeer) {
+        update { snap ->
+            val map = snap.peers.associateBy { it.fingerprint }.toMutableMap()
+            map[peer.fingerprint] = peer
+            snap.copy(peers = map.values.sortedBy { it.alias.lowercase() })
+        }
+    }
+
+    internal fun pruneStalePeers(currentIp: String) {
+        val cutoff = System.currentTimeMillis() - 90_000L
+        update { snap ->
+            snap.copy(
+                localIp = currentIp.ifBlank { snap.localIp },
+                peers = snap.peers.filter { it.lastSeenMs >= cutoff },
+            )
+        }
+    }
+
+    internal fun addReceived(item: LsReceivedItem) {
+        update { snap ->
+            snap.copy(recentReceived = (listOf(item) + snap.recentReceived).take(30))
+        }
+    }
+
+    internal suspend fun awaitIncomingDecision(req: LsIncomingRequest): Boolean {
+        val def = CompletableDeferred<Boolean>()
+        pendingDecision = def
+        update { it.copy(incomingRequest = req) }
+        val accepted = withTimeoutOrNull(45_000L) { def.await() } ?: false
+        pendingDecision = null
+        update { it.copy(incomingRequest = null) }
+        return accepted
+    }
+
+    fun acceptIncoming() { pendingDecision?.complete(true) }
+    fun declineIncoming() { pendingDecision?.complete(false) }
+
+    fun setOutbox(files: List<File> = emptyList(), text: String? = null) {
+        update { it.copy(outboxFiles = files, outboxText = text?.takeIf { s -> s.isNotBlank() }) }
+    }
+
+    fun clearOutbox() {
+        update { it.copy(outboxFiles = emptyList(), outboxText = null) }
+    }
+
+    fun start(ctx: Context) {
+        val intent = Intent(ctx, LocalSendService::class.java).setAction(LocalSendService.ACTION_START)
+        ctx.startForegroundService(intent)
+    }
+
+    fun stop(ctx: Context) {
+        val intent = Intent(ctx, LocalSendService::class.java).setAction(LocalSendService.ACTION_STOP)
+        runCatching { ctx.startService(intent) }
+    }
+
+    fun scanNow(ctx: Context) {
+        if (!_state.value.running) {
+            start(ctx)
+        } else {
+            val intent = Intent(ctx, LocalSendService::class.java).setAction(LocalSendService.ACTION_ANNOUNCE)
+            runCatching { ctx.startService(intent) }
+        }
+    }
+
+    fun sendFiles(ctx: Context, peer: LsPeer, files: List<File>, onResult: (Result<String>) -> Unit) {
+        scope.launch {
+            val res = runCatching { sendFilesBlocking(ctx, peer, files) }
+            update { it.copy(activeTransfer = null) }
+            onResult(res)
+        }
+    }
+
+    fun sendText(ctx: Context, peer: LsPeer, text: String, onResult: (Result<String>) -> Unit) {
+        scope.launch {
+            val res = runCatching { sendTextBlocking(ctx, peer, text) }
+            update { it.copy(activeTransfer = null) }
+            onResult(res)
+        }
+    }
+
+    private fun openPeerConnection(url: String, method: String, contentType: String? = null): HttpURLConnection {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = method
+            connectTimeout = 8000
+            readTimeout = 30_000
+            if (contentType != null) {
+                doOutput = true
+                setRequestProperty("Content-Type", contentType)
+            }
+        }
+        // Official LocalSend desktop peers use self-signed HTTPS certs on LAN; trust LAN peer TLS.
+        if (conn is HttpsURLConnection) {
+            val trustAll = arrayOf<TrustManager>(object : X509TrustManager {
+                override fun checkClientTrusted(c: Array<X509Certificate>, a: String) = Unit
+                override fun checkServerTrusted(c: Array<X509Certificate>, a: String) = Unit
+                override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+            })
+            val sc = SSLContext.getInstance("TLS").apply { init(null, trustAll, SecureRandom()) }
+            conn.sslSocketFactory = sc.socketFactory
+            conn.hostnameVerifier = javax.net.ssl.HostnameVerifier { _, _ -> true }
+        }
+        return conn
+    }
+
+    private fun sendTextBlocking(ctx: Context, peer: LsPeer, text: String): String {
+        val base = "${peer.protocol}://${peer.ip}:${peer.port}"
+        val id = UUID.randomUUID().toString()
+        val info = LocalSendService.deviceInfoJson(LocalSendPrefs.alias(ctx), LocalSendPrefs.fingerprint(ctx))
+        val fileObj = JSONObject()
+            .put("id", id)
+            .put("fileName", "message.txt")
+            .put("size", text.toByteArray(Charsets.UTF_8).size)
+            .put("fileType", "text/plain")
+            .put("preview", text)
+        val payload = JSONObject().put("info", info).put("files", JSONObject().put(id, fileObj))
+
+        val conn = openPeerConnection("$base/api/localsend/v2/prepare-upload", "POST", "application/json; charset=utf-8")
+        try {
+            conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+            val code = conn.responseCode
+            if (code == 204 || code == 200) return "Sent text to ${peer.alias}"
+            error("${peer.alias} declined ($code)")
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun sendFilesBlocking(ctx: Context, peer: LsPeer, files: List<File>): String {
+        val valid = files.filter { it.exists() && it.isFile }
+        if (valid.isEmpty()) error("No readable files selected")
+        val base = "${peer.protocol}://${peer.ip}:${peer.port}"
+        val info = LocalSendService.deviceInfoJson(LocalSendPrefs.alias(ctx), LocalSendPrefs.fingerprint(ctx))
+        val filesJson = JSONObject()
+        val idToFile = LinkedHashMap<String, File>()
+        valid.forEachIndexed { idx, f ->
+            val id = "f$idx"
+            idToFile[id] = f
+            filesJson.put(
+                id,
+                JSONObject()
+                    .put("id", id)
+                    .put("fileName", f.name)
+                    .put("size", f.length())
+                    .put("fileType", "application/octet-stream"),
+            )
+        }
+        val prepBody = JSONObject().put("info", info).put("files", filesJson)
+        update {
+            it.copy(
+                activeTransfer = LsTransferProgress(
+                    fileName = valid.first().name,
+                    transferredBytes = 0L,
+                    totalBytes = valid.sumOf { f -> f.length() },
+                    isReceiving = false,
+                    statusText = "Waiting for ${peer.alias} to accept…",
+                ),
+            )
+        }
+        val prepConn = openPeerConnection("$base/api/localsend/v2/prepare-upload", "POST", "application/json; charset=utf-8")
+        val prepResp = try {
+            prepConn.outputStream.use { it.write(prepBody.toString().toByteArray(Charsets.UTF_8)) }
+            val code = prepConn.responseCode
+            if (code == 204) return "Sent to ${peer.alias}"
+            if (code !in 200..299) error("${peer.alias} declined ($code)")
+            JSONObject(prepConn.inputStream.bufferedReader().use { it.readText() })
+        } finally {
+            prepConn.disconnect()
+        }
+
+        val sessionId = prepResp.optString("sessionId")
+        val tokensObj = prepResp.optJSONObject("files") ?: error("Missing file tokens")
+        idToFile.forEach { (id, file) ->
+            val token = tokensObj.optString(id)
+            if (token.isBlank()) return@forEach
+            val upUrl = "$base/api/localsend/v2/upload?sessionId=${URLEncoder.encode(sessionId, "UTF-8")}&fileId=${URLEncoder.encode(id, "UTF-8")}&token=${URLEncoder.encode(token, "UTF-8")}"
+            val upConn = openPeerConnection(upUrl, "POST", "application/octet-stream").apply {
+                setFixedLengthStreamingMode(file.length())
+            }
+            try {
+                var sent = 0L
+                val total = file.length()
+                FileInputStream(file).use { input ->
+                    upConn.outputStream.use { out ->
+                        val buf = ByteArray(64 * 1024)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n <= 0) break
+                            out.write(buf, 0, n)
+                            sent += n
+                            update {
+                                it.copy(
+                                    activeTransfer = LsTransferProgress(
+                                        fileName = file.name,
+                                        transferredBytes = sent,
+                                        totalBytes = total,
+                                        isReceiving = false,
+                                        statusText = "Sending to ${peer.alias}",
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                }
+                val code = upConn.responseCode
+                if (code !in 200..299) error("Upload failed for ${file.name} ($code)")
+            } finally {
+                upConn.disconnect()
+            }
+        }
+        return "Sent ${valid.size} file${if (valid.size == 1) "" else "s"} to ${peer.alias}"
+    }
+}
