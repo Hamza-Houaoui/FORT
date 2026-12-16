@@ -743,6 +743,17 @@
             </intent-filter>
         </receiver>
 
+        <!-- Embedded Tailscale VPN service (VpnService + libtailscale.aar). -->
+        <service
+            android:name="com.the412banner.bfe.tailscale.TailscaleVpnService"
+            android:permission="android.permission.BIND_VPN_SERVICE"
+            android:foregroundServiceType="dataSync"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+        </service>
+
         <!-- "Return to BFE" on the page rclone shows after a browser sign-in (bfe-auth://done):
              only brings BFE's task back to the front. -->
         <activity
