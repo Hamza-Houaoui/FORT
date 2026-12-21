@@ -171,6 +171,9 @@ internal fun SyncthingTab(
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        item(key = "st_eco_status") {
+            EcosystemStatusStrip(showTailscale = true, showSyncthing = false, showLocalSend = true, showKde = true)
+        }
         // ── Live Status & Power Action Strip ──
         item(key = "st_header") {
             Column(modifier = Modifier.fillMaxWidth()) {

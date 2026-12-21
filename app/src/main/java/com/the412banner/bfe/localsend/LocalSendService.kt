@@ -29,22 +29,28 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.IOException
 import java.math.BigInteger
 import java.net.DatagramPacket
 import java.net.HttpURLConnection
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.MulticastSocket
+import java.net.NetworkInterface
 import java.net.URL
 import java.net.URLEncoder
 import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.SecureRandom
 import java.security.cert.X509Certificate
+import java.util.Collections
 import java.util.Date
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -70,6 +76,9 @@ class LocalSendService : Service() {
     private var multicastJob: Job? = null
     private var multicastSocket: MulticastSocket? = null
     private var multicastLock: WifiManager.MulticastLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
+    private var chargingWakeLock: android.os.PowerManager.WakeLock? = null
+    private var powerReceiver: android.content.BroadcastReceiver? = null
     private var httpServer: LocalSendHttpServer? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -89,7 +98,10 @@ class LocalSendService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_ANNOUNCE -> {
-                scope.launch { sendMulticastAnnounce(announce = true) }
+                scope.launch {
+                    sendMulticastAnnounce(announce = true)
+                    probeTailscalePeers()
+                }
                 return START_STICKY
             }
             ACTION_ACCEPT_INCOMING -> {
@@ -105,13 +117,19 @@ class LocalSendService : Service() {
             else -> {
                 LocalSendPrefs.setEnabled(this, true)
                 startForegroundCompat(buildOngoingNotif("Ready to receive on port ${LocalSendPrefs.DEFAULT_PORT}"))
-                startEngine()
+                scope.launch { startEngine() }
                 return START_STICKY
             }
         }
     }
 
+    override fun onTimeout(startId: Int) {
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf(startId)
+    }
+
     override fun onDestroy() {
+        releaseHybridLocks()
         stopAll()
         scope.cancel()
         super.onDestroy()
@@ -131,11 +149,19 @@ class LocalSendService : Service() {
             scope.launch { sendMulticastAnnounce(announce = true) }
             return
         }
-        val alias = LocalSendPrefs.alias(this)
         val fp = LocalSendPrefs.fingerprint(this)
         val ip = LanAddresses.detect(this).firstOrNull()?.ip.orEmpty()
 
-        val srv = LocalSendHttpServer(this, alias, fp)
+        val srv = LocalSendHttpServer(this, fp)
+        // Serve HTTPS with the same self-signed certificate used for outgoing LocalSend mTLS.
+        val sslFactory = runCatching { LocalSendManager.serverSocketFactory(this) }.getOrNull()
+        if (sslFactory == null) {
+            LocalSendManager.update {
+                it.copy(running = false, statusMessage = "TLS certificate initialization failed")
+            }
+            return
+        }
+        srv.makeSecure(sslFactory, null)
         val started = runCatching { srv.start(NanoHTTPD.SOCKET_READ_TIMEOUT, false); true }.getOrDefault(false)
         if (!started) {
             LocalSendManager.update {
@@ -150,34 +176,56 @@ class LocalSendService : Service() {
             setReferenceCounted(false)
             runCatching { acquire() }
         }
+        val wifiMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+        } else {
+            @Suppress("DEPRECATION")
+            WifiManager.WIFI_MODE_FULL_HIGH_PERF
+        }
+        wifiLock = runCatching {
+            wm?.createWifiLock(wifiMode, "FORT:LocalSendWifi")?.apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+        }.getOrNull()
+        attachChargingMonitor()
 
         LocalSendManager.update {
             it.copy(
                 running = true,
-                alias = alias,
+                alias = LocalSendPrefs.alias(this@LocalSendService),
                 localIp = ip,
                 statusMessage = if (ip.isNotBlank()) "Listening on $ip:${LocalSendPrefs.DEFAULT_PORT}" else "Listening on :${LocalSendPrefs.DEFAULT_PORT}",
             )
         }
+        com.the412banner.bfe.ecosystem.EcosystemClient.reportStatus(this)
 
         multicastJob = scope.launch {
+            scope.launch { probeTailscalePeers() }
             runMulticastLoop(fp)
         }
     }
 
+    private fun findMulticastNetworkInterface(): NetworkInterface? {
+        val lanIp = LanAddresses.detect(this).firstOrNull()?.ip.orEmpty()
+        if (lanIp.isNotBlank()) {
+            runCatching { NetworkInterface.getByInetAddress(InetAddress.getByName(lanIp)) }.getOrNull()
+                ?.takeIf { it.isUp && !it.isLoopback }
+                ?.let { return it }
+        }
+        return runCatching {
+            Collections.list(NetworkInterface.getNetworkInterfaces()).firstOrNull { nif ->
+                nif.isUp && !nif.isLoopback && nif.supportsMulticast() &&
+                    Collections.list(nif.inetAddresses).any { it is java.net.Inet4Address && !it.isLoopbackAddress }
+            }
+        }.getOrNull()
+    }
+
     private suspend fun runMulticastLoop(myFingerprint: String) {
         val group = InetAddress.getByName(LocalSendPrefs.MULTICAST_GROUP)
-        val sock = runCatching {
-            MulticastSocket(LocalSendPrefs.DEFAULT_PORT).apply {
-                reuseAddress = true
-                timeToLive = 4
-                joinGroup(group)
-            }
-        }.getOrNull() ?: return
-        multicastSocket = sock
 
         // Announce ourselves right away & periodically refresh IP/announce.
-        scope.launch {
+        val announceJob = scope.launch {
             sendMulticastAnnounce(announce = true)
             delay(1500L)
             sendMulticastAnnounce(announce = true)
@@ -190,31 +238,69 @@ class LocalSendService : Service() {
         }
 
         val buf = ByteArray(8192)
-        while (scope.isActive && !sock.isClosed) {
-            val packet = DatagramPacket(buf, buf.size)
-            val ok = runCatching { sock.receive(packet); true }.getOrDefault(false)
-            if (!ok) break
-            val msg = String(packet.data, 0, packet.length, Charsets.UTF_8)
-            val senderIp = packet.address?.hostAddress.orEmpty()
-            runCatching {
-                val obj = JSONObject(msg)
-                val fp = obj.optString("fingerprint")
-                if (fp.isBlank() || fp == myFingerprint) return@runCatching
-                val peer = LsPeer(
-                    fingerprint = fp,
-                    alias = obj.optString("alias").ifBlank { senderIp },
-                    deviceModel = obj.optString("deviceModel"),
-                    deviceType = obj.optString("deviceType", "desktop"),
-                    ip = senderIp,
-                    port = obj.optInt("port", LocalSendPrefs.DEFAULT_PORT),
-                    protocol = obj.optString("protocol", "http"),
-                    lastSeenMs = System.currentTimeMillis(),
-                )
-                LocalSendManager.upsertPeer(peer)
-                if (obj.optBoolean("announce", false)) {
-                    sendMulticastAnnounce(announce = false)
+        var backoffMs = 1000L
+        try {
+            while (scope.isActive && httpServer != null) {
+                var candidate: MulticastSocket? = null
+                val sock = try {
+                    val nif = findMulticastNetworkInterface()
+                    MulticastSocket(LocalSendPrefs.DEFAULT_PORT).also { candidate = it }.apply {
+                        reuseAddress = true
+                        timeToLive = 4
+                        if (nif != null) {
+                            this.networkInterface = nif
+                            joinGroup(InetSocketAddress(group, LocalSendPrefs.DEFAULT_PORT), nif)
+                        } else {
+                            joinGroup(group)
+                        }
+                    }
+                } catch (e: IOException) {
+                    runCatching { candidate?.close() }
+                    runCatching { multicastSocket?.close() }
+                    multicastSocket = null
+                    delay(backoffMs)
+                    backoffMs = (backoffMs * 2).coerceAtMost(15_000L)
+                    continue
+                }
+                multicastSocket = sock
+                backoffMs = 1000L
+                try {
+                    while (scope.isActive && !sock.isClosed) {
+                        val packet = DatagramPacket(buf, buf.size)
+                        sock.receive(packet)
+                        val msg = String(packet.data, 0, packet.length, Charsets.UTF_8)
+                        val senderIp = packet.address?.hostAddress.orEmpty()
+                        runCatching {
+                            val obj = JSONObject(msg)
+                            val fp = obj.optString("fingerprint")
+                            if (fp.isBlank() || fp == myFingerprint) return@runCatching
+                            val peer = LsPeer(
+                                fingerprint = fp,
+                                alias = obj.optString("alias").ifBlank { senderIp },
+                                deviceModel = obj.optString("deviceModel"),
+                                deviceType = obj.optString("deviceType", "desktop"),
+                                ip = senderIp,
+                                port = obj.optInt("port", LocalSendPrefs.DEFAULT_PORT),
+                                protocol = obj.optString("protocol", "https"),
+                                lastSeenMs = System.currentTimeMillis(),
+                            )
+                            LocalSendManager.upsertPeer(peer)
+                            if (obj.optBoolean("announce", false)) {
+                                sendMulticastAnnounce(announce = false)
+                            }
+                        }
+                    }
+                } catch (e: IOException) {
+                    runCatching { sock.close() }
+                    multicastSocket = null
+                    delay(backoffMs)
+                    backoffMs = (backoffMs * 2).coerceAtMost(15_000L)
                 }
             }
+        } finally {
+            announceJob.cancel()
+            runCatching { multicastSocket?.close() }
+            multicastSocket = null
         }
     }
 
@@ -229,6 +315,115 @@ class LocalSendService : Service() {
             val pkt = DatagramPacket(payload, payload.size, group, LocalSendPrefs.DEFAULT_PORT)
             multicastSocket?.send(pkt)
         }
+        if (announce) scope.launch { probeTailscalePeers() }
+    }
+
+    /** Unicast-registers with Tailscale/Ecosystem peers over HTTPS so 4G devices discover Wi-Fi peers without multicast. */
+    private fun probeTailscalePeers() {
+        val tsSnap = com.the412banner.bfe.tailscale.TailscaleManager.state.value
+        val myTsIp = tsSnap.myIp.trim()
+        val candidateIps = buildSet {
+            tsSnap.peers.forEach { p ->
+                val ip = p.ip.trim()
+                if (ip.isNotEmpty() && !ip.contains(':') && ip != myTsIp) add(ip)
+            }
+            com.the412banner.bfe.ecosystem.EcosystemClient.current.peers.forEach { p ->
+                val ip = p.tailscaleIp.trim()
+                if (ip.isNotEmpty() && !ip.contains(':') && ip != myTsIp) add(ip)
+            }
+        }
+        if (candidateIps.isEmpty()) return
+        val myFp = LocalSendPrefs.fingerprint(this)
+        val bodyBytes = deviceInfoJson(LocalSendPrefs.alias(this), myFp).toString().toByteArray(Charsets.UTF_8)
+        for (ip in candidateIps) {
+            scope.launch {
+                runCatching {
+                    val url = "https://$ip:${LocalSendPrefs.DEFAULT_PORT}/api/localsend/v2/register"
+                    val conn = LocalSendManager.openPeerConnection(
+                        this@LocalSendService,
+                        url,
+                        "POST",
+                        "application/json",
+                    ).apply {
+                        connectTimeout = 2_500
+                        readTimeout = 3_000
+                        doOutput = true
+                    }
+                    try {
+                        conn.outputStream.use { it.write(bodyBytes) }
+                        if (conn.responseCode in 200..299) {
+                            val resp = conn.inputStream.bufferedReader().use { it.readText() }
+                            val obj = JSONObject(resp)
+                            val peerFp = obj.optString("fingerprint")
+                            if (peerFp.isNotBlank() && peerFp != myFp) {
+                                LocalSendManager.upsertPeer(
+                                    LsPeer(
+                                        fingerprint = peerFp,
+                                        alias = obj.optString("alias").ifBlank { ip },
+                                        deviceModel = obj.optString("deviceModel"),
+                                        deviceType = obj.optString("deviceType", "mobile"),
+                                        ip = ip,
+                                        port = obj.optInt("port", LocalSendPrefs.DEFAULT_PORT),
+                                        protocol = obj.optString("protocol", "https"),
+                                    ),
+                                )
+                            }
+                        }
+                    } finally {
+                        conn.disconnect()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun attachChargingMonitor() {
+        if (powerReceiver != null) return
+        val bm = applicationContext.getSystemService(android.os.BatteryManager::class.java)
+        updateChargingWakeLock(bm?.isCharging == true)
+        val pr = object : android.content.BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                when (intent.action) {
+                    Intent.ACTION_POWER_CONNECTED -> updateChargingWakeLock(true)
+                    Intent.ACTION_POWER_DISCONNECTED -> updateChargingWakeLock(false)
+                }
+            }
+        }
+        powerReceiver = pr
+        val filter = android.content.IntentFilter().apply {
+            addAction(Intent.ACTION_POWER_CONNECTED)
+            addAction(Intent.ACTION_POWER_DISCONNECTED)
+        }
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(pr, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(pr, filter)
+            }
+        }
+    }
+
+    private fun updateChargingWakeLock(charging: Boolean) {
+        if (charging) {
+            if (chargingWakeLock == null) {
+                val pm = applicationContext.getSystemService(android.os.PowerManager::class.java)
+                chargingWakeLock = pm?.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "FORT:LocalSendCharging")?.apply {
+                    setReferenceCounted(false)
+                }
+            }
+            runCatching { if (chargingWakeLock?.isHeld == false) chargingWakeLock?.acquire() }
+        } else {
+            runCatching { if (chargingWakeLock?.isHeld == true) chargingWakeLock?.release() }
+        }
+    }
+
+    private fun releaseHybridLocks() {
+        powerReceiver?.let { runCatching { unregisterReceiver(it) } }
+        powerReceiver = null
+        runCatching { if (chargingWakeLock?.isHeld == true) chargingWakeLock?.release() }
+        chargingWakeLock = null
+        runCatching { if (wifiLock?.isHeld == true) wifiLock?.release() }
+        wifiLock = null
     }
 
     private fun stopAll() {
@@ -237,11 +432,13 @@ class LocalSendService : Service() {
         multicastSocket = null
         runCatching { if (multicastLock?.isHeld == true) multicastLock?.release() }
         multicastLock = null
+        releaseHybridLocks()
         runCatching { httpServer?.stop() }
         httpServer = null
         LocalSendManager.update {
             it.copy(running = false, incomingRequest = null, activeTransfer = null, statusMessage = "Stopped")
         }
+        com.the412banner.bfe.ecosystem.EcosystemClient.reportStatus(this)
     }
 
     internal fun notifyReceived(sender: String, summary: String) {
@@ -365,7 +562,7 @@ class LocalSendService : Service() {
                 .put("deviceType", "mobile")
                 .put("fingerprint", fingerprint)
                 .put("port", LocalSendPrefs.DEFAULT_PORT)
-                .put("protocol", "http")
+                .put("protocol", "https")
                 .put("download", false)
                 .apply { if (announce != null) put("announce", announce) }
     }
@@ -373,7 +570,6 @@ class LocalSendService : Service() {
 
 private class LocalSendHttpServer(
     private val service: LocalSendService,
-    private val alias: String,
     private val fingerprint: String,
 ) : NanoHTTPD(LocalSendPrefs.DEFAULT_PORT) {
 
@@ -381,17 +577,27 @@ private class LocalSendHttpServer(
         val sessionId: String,
         val senderAlias: String,
         val files: Map<String, LsFileMeta>,
-        val tokens: Map<String, String>,
+        val tokens: MutableMap<String, String>,
+        val createdAtMs: Long = System.currentTimeMillis(),
     )
 
     private val sessions = ConcurrentHashMap<String, ActiveSession>()
+    private val fileReserveLock = Any()
+
+    private fun evictExpiredSessions() {
+        val cutoff = System.currentTimeMillis() - SESSION_TTL_MS
+        sessions.entries.forEach { (id, session) ->
+            if (session.createdAtMs < cutoff) sessions.remove(id, session)
+        }
+    }
 
     override fun serve(session: IHTTPSession): Response {
+        evictExpiredSessions()
         val uri = session.uri
         val method = session.method
         return when {
             uri == "/api/localsend/v2/info" && method == Method.GET -> {
-                jsonResponse(Response.Status.OK, LocalSendService.deviceInfoJson(alias, fingerprint))
+                jsonResponse(Response.Status.OK, LocalSendService.deviceInfoJson(LocalSendPrefs.alias(service), fingerprint))
             }
             uri == "/api/localsend/v2/register" && method == Method.POST -> {
                 val body = readBodyString(session)
@@ -407,20 +613,24 @@ private class LocalSendHttpServer(
                                 deviceType = obj.optString("deviceType", "desktop"),
                                 ip = session.remoteIpAddress,
                                 port = obj.optInt("port", LocalSendPrefs.DEFAULT_PORT),
-                                protocol = obj.optString("protocol", "http"),
+                                protocol = obj.optString("protocol", "https"),
                             ),
                         )
                     }
                 }
-                jsonResponse(Response.Status.OK, LocalSendService.deviceInfoJson(alias, fingerprint))
+                jsonResponse(Response.Status.OK, LocalSendService.deviceInfoJson(LocalSendPrefs.alias(service), fingerprint))
             }
             uri == "/api/localsend/v2/prepare-upload" && method == Method.POST -> handlePrepareUpload(session)
             uri == "/api/localsend/v2/upload" && method == Method.POST -> handleUpload(session)
             uri == "/api/localsend/v2/cancel" && method == Method.POST -> {
                 val sid = session.parms["sessionId"]
-                if (sid != null) sessions.remove(sid)
-                service.cancelIncomingNotif()
-                LocalSendManager.update { it.copy(incomingRequest = null, activeTransfer = null) }
+                if (sid != null) {
+                    sessions.remove(sid)
+                    if (LocalSendManager.state.value.incomingRequest?.sessionId == sid) {
+                        service.cancelIncomingNotif()
+                        LocalSendManager.update { it.copy(incomingRequest = null, activeTransfer = null) }
+                    }
+                }
                 newFixedLengthResponse(Response.Status.OK, MIME_PLAINTEXT, "")
             }
             else -> newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "Not found")
@@ -453,12 +663,17 @@ private class LocalSendHttpServer(
         val accepted = if (LocalSendPrefs.autoAccept(service)) {
             true
         } else {
-            service.notifyIncomingRequest(req)
-            try {
-                runBlocking { LocalSendManager.awaitIncomingDecision(req) }
-            } finally {
-                service.cancelIncomingNotif()
+            val decision = runBlocking {
+                LocalSendManager.awaitIncomingDecision(
+                    req = req,
+                    onShow = { service.notifyIncomingRequest(req) },
+                    onHide = { service.cancelIncomingNotif() },
+                )
             }
+            if (decision == null) {
+                return newFixedLengthResponse(Response.Status.CONFLICT, MIME_PLAINTEXT, "Another request is already waiting")
+            }
+            decision
         }
         if (!accepted) {
             return newFixedLengthResponse(Response.Status.FORBIDDEN, MIME_PLAINTEXT, "Declined")
@@ -499,18 +714,28 @@ private class LocalSendHttpServer(
         val fid = session.parms["fileId"] ?: return newFixedLengthResponse(Response.Status.BAD_REQUEST, MIME_PLAINTEXT, "Missing fileId")
         val tok = session.parms["token"] ?: return newFixedLengthResponse(Response.Status.BAD_REQUEST, MIME_PLAINTEXT, "Missing token")
         val active = sessions[sid] ?: return newFixedLengthResponse(Response.Status.FORBIDDEN, MIME_PLAINTEXT, "Unknown session")
-        if (active.tokens[fid] != tok) return newFixedLengthResponse(Response.Status.FORBIDDEN, MIME_PLAINTEXT, "Bad token")
-        val meta = active.files[fid] ?: return newFixedLengthResponse(Response.Status.BAD_REQUEST, MIME_PLAINTEXT, "Unknown fileId")
+        val meta = synchronized(active) {
+            if (active.tokens[fid] != tok) {
+                return newFixedLengthResponse(Response.Status.FORBIDDEN, MIME_PLAINTEXT, "Bad token")
+            }
+            // Upload tokens are single-use.
+            active.tokens.remove(fid)
+            active.files[fid] ?: return newFixedLengthResponse(Response.Status.BAD_REQUEST, MIME_PLAINTEXT, "Unknown fileId")
+        }
 
         val destDir = LocalSendPrefs.saveDir()
         val safeName = meta.fileName.replace(Regex("[/\\\\:*?\"<>|]"), "_")
-        var dest = File(destDir, safeName)
-        var suffix = 1
-        while (dest.exists()) {
-            val dot = safeName.lastIndexOf('.')
-            val candidate = if (dot > 0) "${safeName.substring(0, dot)} ($suffix)${safeName.substring(dot)}" else "$safeName ($suffix)"
-            dest = File(destDir, candidate)
-            suffix++
+        val dest = synchronized(fileReserveLock) {
+            var candidateFile = File(destDir, safeName)
+            var suffix = 1
+            while (candidateFile.exists()) {
+                val dot = safeName.lastIndexOf('.')
+                val candidate = if (dot > 0) "${safeName.substring(0, dot)} ($suffix)${safeName.substring(dot)}" else "$safeName ($suffix)"
+                candidateFile = File(destDir, candidate)
+                suffix++
+            }
+            runCatching { candidateFile.createNewFile() }
+            candidateFile
         }
 
         val isChunked = session.headers["transfer-encoding"]?.contains("chunked", ignoreCase = true) == true
@@ -518,7 +743,11 @@ private class LocalSendHttpServer(
         val totalExpected = if (contentLen > 0L) contentLen else meta.size
         var received = 0L
 
-        fun updateProgress() {
+        var lastProgressMs = 0L
+        fun updateProgress(force: Boolean = false) {
+            val now = System.currentTimeMillis()
+            if (!force && now - lastProgressMs < 150L) return
+            lastProgressMs = now
             LocalSendManager.update {
                 it.copy(
                     activeTransfer = LsTransferProgress(
@@ -605,7 +834,7 @@ private class LocalSendHttpServer(
 
     private fun readBodyString(session: IHTTPSession): String {
         val len = session.headers["content-length"]?.toIntOrNull() ?: 0
-        if (len <= 0) return ""
+        if (len <= 0 || len > 1_048_576) return ""
         val buf = ByteArray(len)
         var off = 0
         val input = session.inputStream
@@ -619,6 +848,10 @@ private class LocalSendHttpServer(
 
     private fun jsonResponse(status: Response.Status, obj: JSONObject): Response =
         newFixedLengthResponse(status, "application/json", obj.toString())
+
+    private companion object {
+        const val SESSION_TTL_MS = 10 * 60_000L
+    }
 }
 
 /** Singleton facade for LocalSend UI, sending files/text, and cross-app outbox queue. */
@@ -628,6 +861,7 @@ object LocalSendManager {
     val state: StateFlow<LsSnapshot> = _state.asStateFlow()
 
     @Volatile private var pendingDecision: CompletableDeferred<Boolean>? = null
+    private val decisionMutex = Mutex()
 
     internal fun update(transform: (LsSnapshot) -> LsSnapshot) {
         _state.value = transform(_state.value)
@@ -657,14 +891,24 @@ object LocalSendManager {
         }
     }
 
-    internal suspend fun awaitIncomingDecision(req: LsIncomingRequest): Boolean {
-        val def = CompletableDeferred<Boolean>()
-        pendingDecision = def
-        update { it.copy(incomingRequest = req) }
-        val accepted = withTimeoutOrNull(45_000L) { def.await() } ?: false
-        pendingDecision = null
-        update { it.copy(incomingRequest = null) }
-        return accepted
+    internal suspend fun awaitIncomingDecision(
+        req: LsIncomingRequest,
+        onShow: () -> Unit = {},
+        onHide: () -> Unit = {},
+    ): Boolean? {
+        if (!decisionMutex.tryLock()) return null
+        try {
+            val def = CompletableDeferred<Boolean>()
+            pendingDecision = def
+            update { it.copy(incomingRequest = req) }
+            onShow()
+            return withTimeoutOrNull(45_000L) { def.await() } ?: false
+        } finally {
+            pendingDecision = null
+            update { it.copy(incomingRequest = null) }
+            onHide()
+            decisionMutex.unlock()
+        }
     }
 
     fun acceptIncoming() { pendingDecision?.complete(true) }
@@ -680,7 +924,7 @@ object LocalSendManager {
 
     fun start(ctx: Context) {
         val intent = Intent(ctx, LocalSendService::class.java).setAction(LocalSendService.ACTION_START)
-        ctx.startForegroundService(intent)
+        runCatching { ctx.startForegroundService(intent) }
     }
 
     fun stop(ctx: Context) {
@@ -689,6 +933,7 @@ object LocalSendManager {
     }
 
     fun scanNow(ctx: Context) {
+        com.the412banner.bfe.ecosystem.EcosystemClient.wakePeers(ctx, "localsend")
         if (!_state.value.running) {
             start(ctx)
         } else {
@@ -714,6 +959,9 @@ object LocalSendManager {
     }
 
     @Volatile private var cachedSslContext: SSLContext? = null
+
+    internal fun serverSocketFactory(ctx: Context): javax.net.ssl.SSLServerSocketFactory =
+        getClientSslContext(ctx).serverSocketFactory
 
     @Synchronized
     private fun getClientSslContext(ctx: Context): SSLContext {
@@ -764,7 +1012,7 @@ object LocalSendManager {
         }.also { cachedSslContext = it }
     }
 
-    private fun openPeerConnection(ctx: Context, url: String, method: String, contentType: String? = null): HttpURLConnection {
+    internal fun openPeerConnection(ctx: Context, url: String, method: String, contentType: String? = null): HttpURLConnection {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = method
             connectTimeout = 8000
@@ -888,5 +1136,29 @@ object LocalSendManager {
             }
         }
         return "Sent ${valid.size} file${if (valid.size == 1) "" else "s"} to ${peer.alias}"
+    }
+}
+
+/** Receives Wake-on-Demand broadcasts from WinLauncher so sleeping devices wake LocalSend and announce immediately. */
+class LocalSendWakeReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        if (intent?.action != "com.metrowin.ecosystem.WAKE") return
+        val target = intent.getStringExtra("target").orEmpty()
+        if (target.isNotEmpty() && target != "all" && target != "localsend") return
+        if (!LocalSendPrefs.isEnabled(context)) return
+        val pm = context.applicationContext.getSystemService(android.os.PowerManager::class.java)
+        runCatching {
+            // Finite 10s wake lock gives the async LocalSendService startup + multicast announce time to run.
+            pm?.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "FORT:LocalSendWake")?.apply {
+                setReferenceCounted(false)
+                acquire(10_000L)
+            }
+        }
+        runCatching { LocalSendManager.start(context.applicationContext) }
+        runCatching {
+            context.applicationContext.startService(
+                Intent(context.applicationContext, LocalSendService::class.java).setAction(LocalSendService.ACTION_ANNOUNCE),
+            )
+        }
     }
 }

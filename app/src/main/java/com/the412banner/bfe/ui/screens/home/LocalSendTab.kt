@@ -72,6 +72,74 @@ import com.the412banner.bfe.ui.theme.MetroToggle
 import com.the412banner.bfe.util.AppSnackbar
 import java.io.File
 
+/** Shared Metro status strip showing live Active/Off indicators for ecosystem services across FORT tabs. */
+@Composable
+internal fun EcosystemStatusStrip(
+    showTailscale: Boolean,
+    showSyncthing: Boolean,
+    showLocalSend: Boolean,
+    showKde: Boolean,
+) {
+    val context = LocalContext.current
+    val cs = MaterialTheme.colorScheme
+    val tsSnap by com.the412banner.bfe.tailscale.TailscaleManager.state.collectAsState()
+    val stSnap by com.the412banner.bfe.syncthing.SyncthingManager.state.collectAsState()
+    val lsSnap by LocalSendManager.state.collectAsState()
+    val ecoSnap by com.the412banner.bfe.ecosystem.EcosystemClient.stateFlow.collectAsState()
+
+    if (showKde) {
+        LaunchedEffect(Unit) {
+            com.the412banner.bfe.ecosystem.EcosystemClient.syncFromHub(context)
+        }
+    }
+
+    val badges = buildList {
+        if (showTailscale) add("Tailscale" to (tsSnap.state == com.the412banner.bfe.tailscale.TsState.RUNNING))
+        if (showSyncthing) add("Syncthing" to (stSnap.runState == com.the412banner.bfe.syncthing.SyncthingRunState.RUNNING))
+        if (showLocalSend) add("LocalSend" to lsSnap.running)
+        if (showKde) add("KDE" to (ecoSnap.kdeRunning || ecoSnap.peers.any { it.online }))
+    }
+    if (badges.isEmpty()) return
+
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        badges.forEach { (label, active) ->
+            val dotColor = if (active) Color(0xFF4CAF50) else Color(0xFFE53935)
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .background(cs.surfaceContainerHigh)
+                    .border(1.dp, if (active) dotColor.copy(alpha = 0.55f) else cs.outlineVariant)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Box(Modifier.size(7.dp).background(dotColor))
+                Column {
+                    Text(
+                        text = label,
+                        fontFamily = MetroFont,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = cs.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = if (active) "connected" else "off",
+                        fontFamily = MetroFont,
+                        fontSize = 10.sp,
+                        color = if (active) dotColor else cs.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
 /** Global in-place LocalSend device-picker popup triggered from any Share menu across FORT. */
 object LocalSendQuickPicker {
     internal val files = mutableStateOf<List<File>?>(null)
@@ -299,6 +367,10 @@ internal fun LocalSendTab(
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        // ── Cross-service status strip (Tailscale + Syncthing) ──
+        item(key = "ls_eco_status") {
+            EcosystemStatusStrip(showTailscale = true, showSyncthing = true, showLocalSend = false, showKde = false)
+        }
         // ── Status & Action Strip ──
         item(key = "ls_header") {
             Column(modifier = Modifier.fillMaxWidth()) {

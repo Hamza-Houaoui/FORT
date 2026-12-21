@@ -7,8 +7,6 @@ import coil.decode.VideoFrameDecoder
 import com.the412banner.bfe.appicon.AppIcons
 import com.the412banner.bfe.cloud.RemoteThumbs
 import com.the412banner.bfe.security.CredentialMigration
-import com.the412banner.bfe.syncthing.SyncthingManager
-import com.the412banner.bfe.syncthing.SyncthingPrefs
 import com.the412banner.bfe.ui.components.NavBarSettings
 import com.the412banner.bfe.ui.icons.FolderIconSettings
 import com.the412banner.bfe.util.ScreenRotation
@@ -29,7 +27,7 @@ class BfeApp : Application(), ImageLoaderFactory {
         CredentialMigration.start(this)
         ScreenRotation.install(this)
         RemoteThumbs.install(this)
-        if (SyncthingPrefs.isEnabled(this)) runCatching { SyncthingManager.start(this) }
+        com.the412banner.bfe.ecosystem.EcosystemClient.syncFromHub(this)
     }
 
     override fun newImageLoader(): ImageLoader =

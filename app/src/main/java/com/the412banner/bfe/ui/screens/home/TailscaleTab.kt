@@ -127,6 +127,9 @@ internal fun TailscaleTab() {
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        item(key = "ts_eco_status") {
+            EcosystemStatusStrip(showTailscale = false, showSyncthing = true, showLocalSend = true, showKde = true)
+        }
         item(key = "ts_header") {
             Column(modifier = Modifier.fillMaxWidth()) {
                 if (snap.state == TsState.STARTING) {

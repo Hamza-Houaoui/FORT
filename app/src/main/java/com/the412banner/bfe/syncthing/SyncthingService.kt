@@ -28,6 +28,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -48,11 +50,14 @@ import java.util.ArrayDeque
 class SyncthingService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val lifecycleMutex = Mutex()
     private var supervisorJob: Job? = null
+    private var stopJob: Job? = null
     private var pollerJob: Job? = null
     @Volatile private var process: Process? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
+    private var lockTimeoutJob: Job? = null
     private var netCallback: ConnectivityManager.NetworkCallback? = null
     private var powerReceiver: BroadcastReceiver? = null
     private var lastConnTimeMs = 0L
@@ -65,6 +70,7 @@ class SyncthingService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        SyncthingManager.initContext(this)
         ensureChannel()
         registerConditionWatchers()
     }
@@ -80,13 +86,14 @@ class SyncthingService : Service() {
                 SyncthingPrefs.setEnabled(this, true)
                 startForegroundCompat(buildNotification("Restarting Syncthing…"))
                 scope.launch {
-                    stopNativeProcess()
+                    lifecycleMutex.withLock { stopNativeProcess() }
                     evaluateAndRun()
                 }
                 return START_STICKY
             }
             ACTION_RECHECK -> {
                 if (!SyncthingPrefs.isEnabled(this)) {
+                    startForegroundCompat(buildNotification("Stopping Syncthing…"))
                     stopDaemonAndService()
                     return START_NOT_STICKY
                 }
@@ -101,6 +108,11 @@ class SyncthingService : Service() {
                 return START_STICKY
             }
         }
+    }
+
+    override fun onTimeout(startId: Int) {
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf(startId)
     }
 
     override fun onDestroy() {
@@ -160,21 +172,32 @@ class SyncthingService : Service() {
         if (waitReason != null) {
             supervisorJob?.cancel()
             pollerJob?.cancel()
-            scope.launch {
-                stopNativeProcess()
-                releaseLocks()
-                SyncthingManager.update {
-                    it.copy(
-                        runState = SyncthingRunState.WAITING_CONDITIONS,
-                        statusDetail = waitReason,
-                        totalInBps = 0L,
-                        totalOutBps = 0L,
-                    )
+            val snap = SyncthingManager.state.value
+            if (process == null && snap.runState == SyncthingRunState.WAITING_CONDITIONS && snap.statusDetail == waitReason) {
+                return
+            }
+            stopJob?.cancel()
+            stopJob = scope.launch {
+                lifecycleMutex.withLock {
+                    if (checkConditions() == null && SyncthingPrefs.isEnabled(this@SyncthingService)) {
+                        return@withLock
+                    }
+                    stopNativeProcess()
+                    releaseLocks()
+                    SyncthingManager.update {
+                        it.copy(
+                            runState = SyncthingRunState.WAITING_CONDITIONS,
+                            statusDetail = waitReason,
+                            totalInBps = 0L,
+                            totalOutBps = 0L,
+                        )
+                    }
+                    updateNotification(waitReason)
                 }
-                updateNotification(waitReason)
             }
             return
         }
+        stopJob?.cancel()
         if (supervisorJob?.isActive == true) return
         startSupervisor()
     }
@@ -184,100 +207,102 @@ class SyncthingService : Service() {
         pollerJob?.cancel()
         supervisorJob = scope.launch {
             var backoffMs = 2000L
-            while (isActive && SyncthingPrefs.isEnabled(this@SyncthingService)) {
-                val waitReason = checkConditions()
-                if (waitReason != null) {
-                    stopNativeProcess()
-                    releaseLocks()
+            try {
+                while (isActive && SyncthingPrefs.isEnabled(this@SyncthingService)) {
+                    val waitReason = checkConditions()
+                    if (waitReason != null) {
+                        lifecycleMutex.withLock { stopNativeProcess() }
+                        releaseLocks()
+                        SyncthingManager.update {
+                            it.copy(runState = SyncthingRunState.WAITING_CONDITIONS, statusDetail = waitReason)
+                        }
+                        updateNotification(waitReason)
+                        return@launch
+                    }
+
+                    val bin = File(applicationInfo.nativeLibraryDir, "libsyncthingnative.so")
+                    if (!bin.exists()) {
+                        val msg = "libsyncthingnative.so not found in nativeLibraryDir"
+                        appendLog(msg)
+                        SyncthingManager.update {
+                            it.copy(runState = SyncthingRunState.ERROR, statusDetail = "Binary missing", errorMessage = msg)
+                        }
+                        updateNotification("Syncthing binary missing")
+                        return@launch
+                    }
+
+                    val homeDir = File(filesDir, "syncthing").apply { mkdirs() }
+                    val apiKey = SyncthingPrefs.apiKey(this@SyncthingService)
+                    val pb = ProcessBuilder(
+                        bin.absolutePath,
+                        "serve",
+                        "--no-browser",
+                        "--no-restart",
+                        "--home=${homeDir.absolutePath}",
+                        "--gui-address=${SyncthingPrefs.GUI_ADDRESS}",
+                        "--gui-apikey=$apiKey",
+                    ).apply {
+                        directory(homeDir)
+                        redirectErrorStream(true)
+                        environment().apply {
+                            put("HOME", homeDir.absolutePath)
+                            put("TMPDIR", cacheDir.absolutePath)
+                            put("STNORESTART", "1")
+                            put("STNOUPGRADE", "1")
+                            put("STGUIAPIKEY", apiKey)
+                        }
+                    }
+                    val startedAt = System.currentTimeMillis()
+                    val proc = try {
+                        lifecycleMutex.withLock {
+                            if (!isActive || !SyncthingPrefs.isEnabled(this@SyncthingService)) return@launch
+                            val preApi = SyncthingApi(apiKey)
+                            if (preApi.ping()) {
+                                preApi.shutdown()
+                                delay(800L)
+                            }
+                            SyncthingManager.update {
+                                it.copy(runState = SyncthingRunState.STARTING, statusDetail = "Starting…", errorMessage = null)
+                            }
+                            updateNotification("Starting Syncthing…")
+                            pb.start().also { process = it }
+                        }
+                    } catch (err: Exception) {
+                        appendLog("Failed to launch syncthing: ${err.message}")
+                        SyncthingManager.update {
+                            it.copy(runState = SyncthingRunState.ERROR, statusDetail = "Launch failed", errorMessage = err.message)
+                        }
+                        delay(backoffMs)
+                        backoffMs = (backoffMs * 2).coerceAtMost(30_000L)
+                        continue
+                    }
+                    appendLog("Syncthing process started (pid alive)")
+
+                    // Start REST API poller alongside the running daemon.
+                    startPoller(apiKey)
+
+                    // Drain stdout/stderr into ring buffer so process never blocks on pipe buffer.
+                    runCatching {
+                        proc.inputStream.bufferedReader().useLines { lines ->
+                            lines.forEach { line -> appendLog(line) }
+                        }
+                    }
+                    val code = runCatching { proc.waitFor() }.getOrDefault(-1)
+                    lifecycleMutex.withLock { if (process === proc) process = null }
+                    pollerJob?.cancel()
+                    appendLog("Syncthing exited with code $code")
+
+                    if (!isActive || !SyncthingPrefs.isEnabled(this@SyncthingService)) break
+                    if (System.currentTimeMillis() - startedAt > 60_000L) backoffMs = 2000L
                     SyncthingManager.update {
-                        it.copy(runState = SyncthingRunState.WAITING_CONDITIONS, statusDetail = waitReason)
+                        it.copy(runState = SyncthingRunState.STARTING, statusDetail = "Restarting in ${backoffMs / 1000}s…")
                     }
-                    updateNotification(waitReason)
-                    return@launch
-                }
-
-                val bin = File(applicationInfo.nativeLibraryDir, "libsyncthingnative.so")
-                if (!bin.exists()) {
-                    val msg = "libsyncthingnative.so not found in nativeLibraryDir"
-                    appendLog(msg)
-                    SyncthingManager.update {
-                        it.copy(runState = SyncthingRunState.ERROR, statusDetail = "Binary missing", errorMessage = msg)
-                    }
-                    updateNotification("Syncthing binary missing")
-                    return@launch
-                }
-
-                val homeDir = File(filesDir, "syncthing").apply { mkdirs() }
-                val apiKey = SyncthingPrefs.apiKey(this@SyncthingService)
-                // If an orphaned instance from an earlier start still holds the LevelDB lock, shut it down cleanly.
-                val preApi = SyncthingApi(apiKey)
-                if (preApi.ping()) {
-                    preApi.shutdown()
-                    delay(800L)
-                }
-                SyncthingManager.update {
-                    it.copy(runState = SyncthingRunState.STARTING, statusDetail = "Starting…", errorMessage = null)
-                }
-                updateNotification("Starting Syncthing…")
-                acquireLocks()
-
-                val pb = ProcessBuilder(
-                    bin.absolutePath,
-                    "serve",
-                    "--no-browser",
-                    "--no-restart",
-                    "--home=${homeDir.absolutePath}",
-                    "--gui-address=${SyncthingPrefs.GUI_ADDRESS}",
-                    "--gui-apikey=$apiKey",
-                ).apply {
-                    directory(homeDir)
-                    redirectErrorStream(true)
-                    environment().apply {
-                        put("HOME", homeDir.absolutePath)
-                        put("TMPDIR", cacheDir.absolutePath)
-                        put("STNORESTART", "1")
-                        put("STNOUPGRADE", "1")
-                        put("STGUIAPIKEY", apiKey)
-                    }
-                }
-
-                val startedAt = System.currentTimeMillis()
-                val proc = try {
-                    pb.start()
-                } catch (err: Exception) {
-                    appendLog("Failed to launch syncthing: ${err.message}")
-                    SyncthingManager.update {
-                        it.copy(runState = SyncthingRunState.ERROR, statusDetail = "Launch failed", errorMessage = err.message)
-                    }
+                    updateNotification("Syncthing restarting…")
                     delay(backoffMs)
                     backoffMs = (backoffMs * 2).coerceAtMost(30_000L)
-                    continue
                 }
-                process = proc
-                appendLog("Syncthing process started (pid alive)")
-
-                // Start REST API poller alongside the running daemon.
-                startPoller(apiKey)
-
-                // Drain stdout/stderr into ring buffer so process never blocks on pipe buffer.
-                runCatching {
-                    proc.inputStream.bufferedReader().useLines { lines ->
-                        lines.forEach { line -> appendLog(line) }
-                    }
-                }
-                val code = runCatching { proc.waitFor() }.getOrDefault(-1)
-                process = null
-                pollerJob?.cancel()
-                appendLog("Syncthing exited with code $code")
-
-                if (!isActive || !SyncthingPrefs.isEnabled(this@SyncthingService)) break
-                if (System.currentTimeMillis() - startedAt > 60_000L) backoffMs = 2000L
-                SyncthingManager.update {
-                    it.copy(runState = SyncthingRunState.STARTING, statusDetail = "Restarting in ${backoffMs / 1000}s…")
-                }
-                updateNotification("Syncthing restarting…")
-                delay(backoffMs)
-                backoffMs = (backoffMs * 2).coerceAtMost(30_000L)
+            } finally {
+                releaseLocks()
             }
         }
     }
@@ -431,6 +456,9 @@ class SyncthingService : Service() {
         val pendingDevices = api.pendingDevices()
         val pendingFolders = api.pendingFolders(devNames)
 
+        val activeSync = folders.any { it.state == "syncing" || it.state == "sync-preparing" || it.state == "scanning" }
+        if (activeSync) acquireLocks() else releaseLocks()
+
         val syncingFolder = folders.firstOrNull { it.state == "syncing" || it.state == "sync-preparing" }
         val scanningFolder = folders.firstOrNull { it.state == "scanning" }
         val connectedCount = devices.count { it.connected }
@@ -471,7 +499,7 @@ class SyncthingService : Service() {
         supervisorJob?.cancel()
         pollerJob?.cancel()
         scope.launch {
-            stopNativeProcess()
+            lifecycleMutex.withLock { stopNativeProcess() }
             releaseLocks()
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
@@ -502,14 +530,13 @@ class SyncthingService : Service() {
         process = null
     }
 
+    @Synchronized
     private fun acquireLocks() {
-        if (wakeLock?.isHeld != true) {
-            val pm = getSystemService(PowerManager::class.java)
-            wakeLock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "FORT:SyncthingWakeLock")?.apply {
-                setReferenceCounted(false)
-                acquire()
-            }
-        }
+        val wl = wakeLock ?: getSystemService(PowerManager::class.java)
+            ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "FORT:SyncthingWakeLock")
+            ?.apply { setReferenceCounted(false) }
+            ?.also { wakeLock = it }
+        runCatching { wl?.acquire(LOCK_TIMEOUT_MS) }
         if (wifiLock?.isHeld != true) {
             val wm = applicationContext.getSystemService(WifiManager::class.java)
             @Suppress("DEPRECATION")
@@ -518,9 +545,17 @@ class SyncthingService : Service() {
                 acquire()
             }
         }
+        lockTimeoutJob?.cancel()
+        lockTimeoutJob = scope.launch {
+            delay(LOCK_TIMEOUT_MS)
+            releaseLocks()
+        }
     }
 
+    @Synchronized
     private fun releaseLocks() {
+        lockTimeoutJob?.cancel()
+        lockTimeoutJob = null
         runCatching { if (wakeLock?.isHeld == true) wakeLock?.release() }
         runCatching { if (wifiLock?.isHeld == true) wifiLock?.release() }
     }
@@ -611,6 +646,7 @@ class SyncthingService : Service() {
         const val ACTION_RESTART = "com.the412banner.bfe.syncthing.RESTART"
         const val ACTION_RECHECK = "com.the412banner.bfe.syncthing.RECHECK"
         private const val MAX_LOGS = 200
+        private const val LOCK_TIMEOUT_MS = 10 * 60_000L
     }
 }
 
@@ -619,16 +655,40 @@ object SyncthingManager {
     private val _state = MutableStateFlow(StSnapshot())
     val state: StateFlow<StSnapshot> = _state.asStateFlow()
 
+    @Volatile private var appContext: Context? = null
+    @Volatile private var lastReportedKey: String? = null
     @Volatile var uiVisible: Boolean = false
 
+    internal fun initContext(ctx: Context) {
+        if (appContext == null) appContext = ctx.applicationContext
+    }
+
     internal fun update(transform: (StSnapshot) -> StSnapshot) {
-        _state.value = transform(_state.value)
+        val next = transform(_state.value)
+        _state.value = next
+        val key = "${next.runState.name}|${next.statusDetail}"
+        val ctx = appContext
+        if (ctx != null && key != lastReportedKey) {
+            lastReportedKey = key
+            com.the412banner.bfe.ecosystem.EcosystemClient.reportStatus(ctx)
+        }
     }
 
     fun start(ctx: Context) {
-        SyncthingPrefs.setEnabled(ctx, true)
+        initContext(ctx)
         val intent = Intent(ctx, SyncthingService::class.java).setAction(SyncthingService.ACTION_START)
-        ctx.startForegroundService(intent)
+        val ok = runCatching {
+            ctx.startForegroundService(intent)
+        }.onFailure { err ->
+            _state.value = _state.value.copy(
+                runState = SyncthingRunState.ERROR,
+                statusDetail = "Start blocked",
+                errorMessage = err.message,
+            )
+        }.isSuccess
+        if (ok) {
+            SyncthingPrefs.setEnabled(ctx, true)
+        }
     }
 
     fun stop(ctx: Context) {
@@ -639,7 +699,7 @@ object SyncthingManager {
 
     fun restart(ctx: Context) {
         val intent = Intent(ctx, SyncthingService::class.java).setAction(SyncthingService.ACTION_RESTART)
-        ctx.startForegroundService(intent)
+        runCatching { ctx.startForegroundService(intent) }
     }
 
     fun recheckConditions(ctx: Context) {

@@ -39,6 +39,7 @@ object TailscalePrefs {
     private const val KEY_CONTROL_URL = "ts_control_url"
     private const val KEY_AUTH_KEY = "ts_auth_key"
     private const val KEY_EXIT_NODE = "ts_exit_node"
+    private const val KEY_WANT_CONNECTED = "ts_want_connected"
 
     private fun sp(ctx: Context) = PreferenceManager.getDefaultSharedPreferences(ctx)
 
@@ -56,5 +57,10 @@ object TailscalePrefs {
     fun exitNodeId(ctx: Context): String = sp(ctx).getString(KEY_EXIT_NODE, "").orEmpty().trim()
     fun setExitNodeId(ctx: Context, id: String) {
         sp(ctx).edit().putString(KEY_EXIT_NODE, id.trim()).apply()
+    }
+
+    fun wantConnected(ctx: Context): Boolean = sp(ctx).getBoolean(KEY_WANT_CONNECTED, false)
+    fun setWantConnected(ctx: Context, want: Boolean) {
+        sp(ctx).edit().putBoolean(KEY_WANT_CONNECTED, want).apply()
     }
 }

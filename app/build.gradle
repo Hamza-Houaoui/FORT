@@ -72,12 +72,12 @@ android {
     buildTypes {
         debug {
             minifyEnabled false
-            // Debug APKs are test-signed too, so a sideloaded debug build installs over a release one.
-            signingConfig signingConfigs.release
+            // Use the default debug keystore so FORT shares the ecosystem signature with WinLauncher, WinGallery, and Music P&P.
+            signingConfig signingConfigs.debug
         }
         release {
             minifyEnabled false
-            signingConfig signingConfigs.release
+            signingConfig System.getenv('BFE_KEYSTORE') ? signingConfigs.release : signingConfigs.debug
         }
     }
 

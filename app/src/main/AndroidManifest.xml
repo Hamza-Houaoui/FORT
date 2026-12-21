@@ -34,12 +34,22 @@
          hold a Wi-Fi lock while files are being shared. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <!-- Auto-start embedded Syncthing background sync after device reboot when enabled. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="com.metrowin.launcher.permission.PUBLISH_TILE" />
+    <uses-permission android:name="com.metrowin.ecosystem.permission.WAKE" />
+
+    <permission
+        android:name="com.metrowin.ecosystem.permission.WAKE"
+        android:protectionLevel="signature" />
 
     <!-- The Open with sheet lists every app that can VIEW a file. Not needed at targetSdk 28, but
          declared so the list keeps working if targetSdk is raised past 29 (package visibility). -->
     <queries>
+        <package android:name="com.metrowin.launcher" />
+        <package android:name="com.wingallery.app" />
+        <package android:name="app.podium" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:mimeType="*/*" />
@@ -747,11 +757,13 @@
         <service
             android:name="com.the412banner.bfe.tailscale.TailscaleVpnService"
             android:permission="android.permission.BIND_VPN_SERVICE"
-            android:foregroundServiceType="dataSync"
-            android:exported="false">
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.net.VpnService" />
             </intent-filter>
+            <meta-data
+                android:name="android.net.VpnService.SUPPORTS_ALWAYS_ON"
+                android:value="true" />
         </service>
 
         <!-- Embedded LocalSend v2.1 background receiver + cross-app share bridge. -->
@@ -759,6 +771,31 @@
             android:name="com.the412banner.bfe.localsend.LocalSendService"
             android:foregroundServiceType="dataSync"
             android:exported="false" />
+        <receiver
+            android:name="com.the412banner.bfe.localsend.LocalSendWakeReceiver"
+            android:permission="com.metrowin.ecosystem.permission.WAKE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.metrowin.ecosystem.WAKE" />
+            </intent-filter>
+        </receiver>
+        <activity
+            android:name="com.the412banner.bfe.SaveToFortActivity"
+            android:label="Save to FORT"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden"
+            android:theme="@style/AppTheme">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
         <activity
             android:name="com.the412banner.bfe.localsend.LocalSendShareActivity"
             android:label="FORT LocalSend"

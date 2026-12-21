@@ -1,6 +1,8 @@
 package com.the412banner.bfe.util
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.widget.Toast
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -16,6 +18,8 @@ import kotlinx.coroutines.flow.SharedFlow
 object AppSnackbar {
     data class Message(val text: String, val long: Boolean)
 
+    private val mainHandler = Handler(Looper.getMainLooper())
+
     private val _messages = MutableSharedFlow<Message>(
         extraBufferCapacity = 8,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
@@ -26,7 +30,10 @@ object AppSnackbar {
         if (_messages.subscriptionCount.value > 0) {
             _messages.tryEmit(Message(text, long))
         } else {
-            Toast.makeText(context.applicationContext, text, if (long) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
+            val appCtx = context.applicationContext
+            mainHandler.post {
+                Toast.makeText(appCtx, text, if (long) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
+            }
         }
     }
 }

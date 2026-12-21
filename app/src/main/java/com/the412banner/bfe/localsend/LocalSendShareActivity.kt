@@ -7,6 +7,12 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
 import com.the412banner.bfe.MainActivity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 
@@ -22,14 +28,27 @@ import java.io.FileOutputStream
  */
 class LocalSendShareActivity : Activity() {
 
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        handleShareIntent(intent)
-        val open = Intent(this, MainActivity::class.java)
-            .putExtra(MainActivity.EXTRA_OPEN_TAB, "localsend")
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        startActivity(open)
-        finish()
+        val launchedIntent = intent
+        ioScope.launch {
+            handleShareIntent(launchedIntent)
+            withContext(Dispatchers.Main) {
+                if (isFinishing || isDestroyed) return@withContext
+                val open = Intent(this@LocalSendShareActivity, MainActivity::class.java)
+                    .putExtra(MainActivity.EXTRA_OPEN_TAB, "localsend")
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                startActivity(open)
+                finish()
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        ioScope.cancel()
+        super.onDestroy()
     }
 
     private fun handleShareIntent(intent: Intent?) {
@@ -46,9 +65,13 @@ class LocalSendShareActivity : Activity() {
             resolveUriToFile(uri)?.let { outFiles += it }
         }
         // Also support explicit raw file paths passed by trusted ecosystem apps.
-        intent.getStringArrayListExtra(EXTRA_FILE_PATHS)?.forEach { p ->
-            val f = File(p)
-            if (f.exists() && f.isFile) outFiles += f
+        val caller = if (Build.VERSION.SDK_INT >= 34) launchedFromPackage else callingPackage
+        if (caller == packageName) {
+            intent.getStringArrayListExtra(EXTRA_FILE_PATHS)?.forEach { p ->
+                if (isBlockedPath(p)) return@forEach
+                val f = File(p)
+                if (f.exists() && f.isFile) outFiles += f
+            }
         }
 
         if (outFiles.isNotEmpty() || !text.isNullOrBlank()) {
@@ -57,14 +80,29 @@ class LocalSendShareActivity : Activity() {
         }
     }
 
+    private fun isBlockedPath(path: String): Boolean {
+        val canonical = runCatching { File(path).canonicalPath }.getOrNull() ?: return true
+        val dataDir = runCatching { File(applicationInfo.dataDir).canonicalPath }.getOrNull() ?: applicationInfo.dataDir
+        val deDir = runCatching { applicationInfo.deviceProtectedDataDir?.let { File(it).canonicalPath } }.getOrNull()
+        return canonical == "/proc" || canonical.startsWith("/proc/") ||
+            canonical == dataDir || canonical.startsWith("$dataDir/") ||
+            (deDir != null && (canonical == deDir || canonical.startsWith("$deDir/")))
+    }
+
     private fun resolveUriToFile(uri: Uri): File? {
         if (uri.scheme == "file") {
-            return uri.path?.let { File(it) }?.takeIf { it.exists() && it.isFile }
+            val path = uri.path ?: return null
+            if (isBlockedPath(path)) return null
+            return File(path).takeIf { it.exists() && it.isFile }
         }
         val name = queryDisplayName(uri) ?: "shared_${System.currentTimeMillis()}"
         val safeName = name.replace(Regex("[/\\\\:*?\"<>|]"), "_")
-        val cacheDir = File(cacheDir, "localsend_outbox").apply { mkdirs() }
-        val dest = File(cacheDir, safeName)
+        val outboxDir = File(cacheDir, "localsend_outbox").apply { mkdirs() }
+        runCatching {
+            val cutoff = System.currentTimeMillis() - 24L * 60L * 60L * 1000L
+            outboxDir.listFiles()?.forEach { old -> if (old.lastModified() < cutoff) old.delete() }
+        }
+        val dest = File(outboxDir, safeName)
         return runCatching {
             contentResolver.openInputStream(uri)?.use { input ->
                 FileOutputStream(dest).use { out -> input.copyTo(out) }

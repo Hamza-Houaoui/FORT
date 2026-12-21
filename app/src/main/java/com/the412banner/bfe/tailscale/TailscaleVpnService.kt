@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.IpPrefix
+import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Build
 import android.system.OsConstants
@@ -16,6 +17,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.the412banner.bfe.MainActivity
 import com.the412banner.bfe.R
+import com.the412banner.bfe.security.SecretVault
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -26,6 +28,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import libtailscale.AppContext
 import libtailscale.Application
 import libtailscale.IPNService
@@ -136,12 +140,13 @@ class TailscaleVpnService : VpnService(), IPNService {
         }
     }
 
+    override fun onTimeout(startId: Int) {
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf(startId)
+    }
+
     private fun startForegroundCompat(notification: Notification) {
-        if (Build.VERSION.SDK_INT >= 29) {
-            startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-        } else {
-            startForeground(NOTIF_ID, notification)
-        }
+        startForeground(NOTIF_ID, notification)
     }
 
     private fun ensureChannel() {
@@ -194,11 +199,26 @@ private class FortTailscaleAppContext(private val appCtx: Context) : AppContext 
         Log.d("FORT-TS/${tag.orEmpty()}", logLine.orEmpty())
     }
 
+    private fun vaultName(key: String) = "tailscale:$key"
+
     override fun encryptToPref(key: String, value: String) {
-        storePrefs.edit().putString(key, value).apply()
+        val sealed = runCatching { SecretVault.put(appCtx, vaultName(key), value); true }.getOrDefault(false)
+        // Keep the pref key present (as an empty marker) for getStateStoreKeysJSON; the value itself
+        // is sealed in the Keystore-backed vault. If sealing fails, retain the legacy plaintext value.
+        storePrefs.edit().putString(key, if (sealed) "" else value).apply()
     }
 
-    override fun decryptFromPref(key: String): String = storePrefs.getString(key, "") ?: ""
+    override fun decryptFromPref(key: String): String {
+        val sealed = runCatching { SecretVault.get(appCtx, vaultName(key)) }.getOrNull()
+        if (sealed != null) return sealed
+        val legacy = storePrefs.getString(key, null) ?: return ""
+        if (legacy.isNotEmpty()) {
+            // Migrate a value written in plaintext by an earlier build into the vault.
+            val migrated = runCatching { SecretVault.put(appCtx, vaultName(key), legacy); true }.getOrDefault(false)
+            if (migrated) storePrefs.edit().putString(key, "").apply()
+        }
+        return legacy
+    }
 
     override fun getStateStoreKeysJSON(): String {
         val arr = JSONArray()
@@ -255,17 +275,28 @@ private class FortTailscaleAppContext(private val appCtx: Context) : AppContext 
     override fun hardwareAttestationKeyLoad(id: String) = throw UnsupportedOperationException()
 
     override fun bindSocketToNetwork(fd: Int): Boolean {
-        val cm = appCtx.getSystemService(ConnectivityManager::class.java) ?: return false
-        val net = cm.activeNetwork ?: return false
-        return runCatching {
-            val pfd = android.os.ParcelFileDescriptor.adoptFd(fd)
-            try {
-                net.bindSocket(pfd.fileDescriptor)
-                true
-            } finally {
-                pfd.detachFd()
-            }
-        }.getOrDefault(false)
+        val cm = appCtx.getSystemService(ConnectivityManager::class.java) ?: return TailscaleManager.protectFd(fd)
+        // Under our own VPN the active network is the VPN itself; prefer a validated non-VPN network.
+        val candidates = cm.allNetworks.mapNotNull { network ->
+            val caps = cm.getNetworkCapabilities(network) ?: return@mapNotNull null
+            if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+            ) network to caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) else null
+        }
+        val net = candidates.firstOrNull { it.second }?.first ?: candidates.firstOrNull()?.first
+        if (net != null) {
+            val bound = runCatching {
+                val pfd = android.os.ParcelFileDescriptor.adoptFd(fd)
+                try {
+                    net.bindSocket(pfd.fileDescriptor)
+                    true
+                } finally {
+                    pfd.detachFd()
+                }
+            }.getOrDefault(false)
+            if (bound) return true
+        }
+        return TailscaleManager.protectFd(fd)
     }
 
     override fun getUserCACertsPEM(): ByteArray = ByteArray(0)
@@ -279,8 +310,12 @@ object TailscaleManager {
 
     @Volatile private var tsApp: Application? = null
     @Volatile private var activeService: TailscaleVpnService? = null
+    @Volatile private var transitionState: TsState? = null
+    @Volatile private var transitionUntilMs: Long = 0L
+    @Volatile private var lastReportedKey: String? = null
     @Volatile var uiVisible: Boolean = false
     private var pollerJob: Job? = null
+    private val transitionMutex = Mutex()
 
     @Synchronized
     fun ensureBackend(ctx: Context): Application {
@@ -295,46 +330,73 @@ object TailscaleManager {
     }
 
     fun connect(ctx: Context) {
-        _state.value = _state.value.copy(state = TsState.STARTING, statusDetail = "Starting…", errorMessage = null)
-        val intent = Intent(ctx, TailscaleVpnService::class.java).setAction(TailscaleVpnService.ACTION_CONNECT)
-        ctx.startForegroundService(intent)
+        scope.launch {
+            transitionMutex.withLock {
+                TailscalePrefs.setWantConnected(ctx, true)
+                transitionState = TsState.STARTING
+                transitionUntilMs = System.currentTimeMillis() + 4_000L
+                _state.value = _state.value.copy(state = TsState.STARTING, statusDetail = "Starting…", errorMessage = null)
+                val intent = Intent(ctx, TailscaleVpnService::class.java).setAction(TailscaleVpnService.ACTION_CONNECT)
+                runCatching { ctx.startForegroundService(intent) }.onFailure { err ->
+                    transitionState = null
+                    _state.value = _state.value.copy(state = TsState.ERROR, statusDetail = "Start blocked", errorMessage = err.message)
+                }
+            }
+        }
     }
 
     fun disconnect(ctx: Context) {
-        val intent = Intent(ctx, TailscaleVpnService::class.java).setAction(TailscaleVpnService.ACTION_DISCONNECT)
-        runCatching { ctx.startService(intent) }
         scope.launch {
-            runCatching { patchPrefs(ctx, JSONObject().put("WantRunning", false).put("WantRunningSet", true)) }
-            pollOnce()
+            transitionMutex.withLock {
+                TailscalePrefs.setWantConnected(ctx, false)
+                transitionState = TsState.STOPPED
+                transitionUntilMs = System.currentTimeMillis() + 4_000L
+                _state.value = _state.value.copy(state = TsState.STOPPED, statusDetail = "Disconnected")
+                val intent = Intent(ctx, TailscaleVpnService::class.java).setAction(TailscaleVpnService.ACTION_DISCONNECT)
+                runCatching { ctx.startService(intent) }
+                runCatching { patchPrefs(ctx, JSONObject().put("WantRunning", false).put("WantRunningSet", true)) }
+                pollOnce()
+            }
         }
     }
+
+    internal fun protectFd(fd: Int): Boolean =
+        runCatching { activeService?.protect(fd) == true }.getOrDefault(false)
 
     internal fun attachService(service: TailscaleVpnService) {
         activeService = service
         scope.launch {
-            try {
-                ensureBackend(service)
-                Libtailscale.requestVPN(service)
-                delay(400L)
-                val controlUrl = TailscalePrefs.controlUrl(service)
-                val authKey = TailscalePrefs.authKey(service)
-                val prefsPatch = JSONObject()
-                    .put("WantRunning", true)
-                    .put("WantRunningSet", true)
-                if (controlUrl.isNotBlank()) {
-                    prefsPatch.put("ControlURL", controlUrl).put("ControlURLSet", true)
+            transitionMutex.withLock {
+                if (activeService !== service) return@withLock
+                try {
+                    ensureBackend(service)
+                    Libtailscale.requestVPN(service)
+                    delay(400L)
+                    if (activeService !== service || transitionState == TsState.STOPPED) return@withLock
+                    val controlUrl = TailscalePrefs.controlUrl(service)
+                    val authKey = TailscalePrefs.authKey(service)
+                    val exitNodeId = TailscalePrefs.exitNodeId(service)
+                    val prefsPatch = JSONObject()
+                        .put("WantRunning", true)
+                        .put("WantRunningSet", true)
+                    if (controlUrl.isNotBlank()) {
+                        prefsPatch.put("ControlURL", controlUrl).put("ControlURLSet", true)
+                    }
+                    if (exitNodeId.isNotBlank()) {
+                        prefsPatch.put("ExitNodeID", exitNodeId).put("ExitNodeIDSet", true)
+                    }
+                    patchPrefs(service, prefsPatch)
+                    if (authKey.isNotBlank()) {
+                        val startPayload = JSONObject()
+                            .put("AuthKey", authKey)
+                            .put("UpdatePrefs", prefsPatch)
+                        callApi("POST", "/localapi/v0/start", startPayload.toString())
+                        TailscalePrefs.setAuthKey(service, "")
+                    }
+                    pollOnce()
+                } catch (e: Exception) {
+                    _state.value = _state.value.copy(state = TsState.ERROR, statusDetail = "Error", errorMessage = e.message)
                 }
-                patchPrefs(service, prefsPatch)
-                if (authKey.isNotBlank()) {
-                    val startPayload = JSONObject()
-                        .put("AuthKey", authKey)
-                        .put("UpdatePrefs", prefsPatch)
-                    callApi("POST", "/localapi/v0/start", startPayload.toString())
-                    TailscalePrefs.setAuthKey(service, "")
-                }
-                pollOnce()
-            } catch (e: Exception) {
-                _state.value = _state.value.copy(state = TsState.ERROR, statusDetail = "Error", errorMessage = e.message)
             }
         }
     }
@@ -344,9 +406,13 @@ object TailscaleManager {
     }
 
     internal fun disconnectInternal(service: TailscaleVpnService) {
+        lastReportedKey = null
+        transitionState = TsState.STOPPED
+        transitionUntilMs = System.currentTimeMillis() + 4_000L
         runCatching { Libtailscale.serviceDisconnect(service) }
         if (activeService === service) activeService = null
         _state.value = _state.value.copy(state = TsState.STOPPED, statusDetail = "Disconnected")
+        com.the412banner.bfe.ecosystem.EcosystemClient.reportStatus(service)
     }
 
     fun startInteractiveLogin(ctx: Context, onUrl: (String) -> Unit) {
@@ -419,7 +485,8 @@ object TailscaleManager {
         if (pollerJob?.isActive == true) return
         pollerJob = scope.launch {
             while (isActive) {
-                pollOnce()
+                val paused = _state.value.state == TsState.STOPPED && !uiVisible
+                if (!paused) pollOnce()
                 delay(if (uiVisible) 2500L else 15_000L)
             }
         }
@@ -470,11 +537,23 @@ object TailscaleManager {
             }
             peers.sortWith(compareByDescending<TsPeer> { it.online }.thenBy { it.name.lowercase() })
 
-            val tsState = when (backendState) {
+            val rawState = when (backendState) {
                 "Running" -> TsState.RUNNING
                 "NeedsLogin", "NeedsMachineAuth" -> TsState.NEEDS_LOGIN
                 "Starting" -> TsState.STARTING
                 else -> TsState.STOPPED
+            }
+            val now = System.currentTimeMillis()
+            val pending = transitionState
+            val tsState = when {
+                pending == TsState.STOPPED && now < transitionUntilMs && rawState != TsState.STOPPED -> TsState.STOPPED
+                pending == TsState.STARTING && now < transitionUntilMs && rawState == TsState.STOPPED -> TsState.STARTING
+                else -> {
+                    if (pending != null && (rawState == pending || rawState == TsState.RUNNING || rawState == TsState.NEEDS_LOGIN || now >= transitionUntilMs)) {
+                        transitionState = null
+                    }
+                    rawState
+                }
             }
             val detail = when (tsState) {
                 TsState.RUNNING -> buildString {
@@ -501,6 +580,12 @@ object TailscaleManager {
             )
             if (tsState == TsState.RUNNING) {
                 activeService?.updateNotification("Connected · ${myIp.ifBlank { tailnet }}")
+            }
+            val peerKey = peers.joinToString(",") { "${it.ip}:${it.online}" }
+            val reportKey = "${tsState.name}|$detail|$myIp|$peerKey"
+            if (reportKey != lastReportedKey) {
+                lastReportedKey = reportKey
+                activeService?.let { com.the412banner.bfe.ecosystem.EcosystemClient.reportStatus(it) }
             }
         }
     }
